@@ -1,0 +1,290 @@
+import express from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { base, config, getCouriers, mergeSettings, runForShop, DEFAULT_SETTINGS, COURIER_INFO, SECRET_FIELDS } from './config.js';
+import { runSync, runImport, getState, dropState } from './sync.js';
+import { trackAny } from './couriers.js';
+import { shopName, productReport, gql } from './shopify.js';
+import { initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop } from './db.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const app = express();
+app.set('trust proxy', true);
+
+const isShop = (s) => /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(String(s || ''));
+const safeEq = (a, b) => {
+  const x = Buffer.from(String(a)); const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+
+// ---------- Shopify webhooks (raw body needed for the HMAC check) ----------
+app.post('/webhooks', express.raw({ type: '*/*', limit: '2mb' }), async (req, res) => {
+  const hmac = req.get('x-shopify-hmac-sha256') || '';
+  const ok = base.apps.some((a) => safeEq(crypto.createHmac('sha256', a.secret).update(req.body || '').digest('base64'), hmac));
+  if (!ok) return res.status(401).send('Invalid HMAC');
+  const topic = req.get('x-shopify-topic') || '';
+  const shop = req.get('x-shopify-shop-domain') || '';
+  res.status(200).send('ok');
+  try {
+    if (!isShop(shop)) return;
+    if (topic === 'app/uninstalled') { await deactivateShop(shop); forget(shop); }
+    else if (topic === 'shop/redact') { await deleteShop(shop); forget(shop); }
+    // customers/data_request and customers/redact: this app does not store customer data, nothing to do.
+    console.log(JSON.stringify({ webhook: topic, shop }));
+  } catch (e) { console.error('Webhook error', topic, shop, e.message); }
+});
+
+app.use(express.json({ limit: '10mb' }));
+
+// ---------- Store context ----------
+const ctxs = new Map(); // shop -> { shop, accessToken, settings, cache }
+function forget(shop) { ctxs.delete(shop); dropState(shop); }
+
+async function loadCtx(shop) {
+  if (ctxs.has(shop)) return ctxs.get(shop);
+  const rec = await getShop(shop);
+  if (!rec) return null;
+  const ctx = {
+    shop, accessToken: rec.active ? rec.accessToken : '', settings: mergeSettings(rec.settings), cache: {},
+    onUnauthorized: () => { ctx.accessToken = ''; deactivateShop(shop).catch(() => {}); },
+  };
+  ctxs.set(shop, ctx);
+  return ctx;
+}
+
+// Session token from App Bridge (Authorization: Bearer ...) -> { shop, raw, app } or null
+function readSessionToken(header) {
+  const m = /^Bearer (.+)$/.exec(header || '');
+  if (!m) return null;
+  const [h, p, sig] = m[1].split('.');
+  if (!h || !p || !sig) return null;
+  try {
+    const c = JSON.parse(Buffer.from(p, 'base64url').toString());
+    const app = base.apps.find((a) => a.id === c.aud);
+    if (!app) return null;
+    const expected = crypto.createHmac('sha256', app.secret).update(`${h}.${p}`).digest('base64url');
+    if (!safeEq(expected, sig)) return null;
+    const now = Date.now() / 1000;
+    if (c.exp < now - 10 || (c.nbf && c.nbf > now + 10)) return null;
+    const shop = new URL(c.dest).hostname;
+    return isShop(shop) ? { shop, raw: m[1], app } : null;
+  } catch { return null; }
+}
+
+// Which of our Shopify apps opened the page (Shopify signs the URL with that app's secret)
+function appForQuery(q) {
+  const { hmac, ...rest } = q;
+  if (!hmac) return base.apps[0];
+  const msg = Object.keys(rest).sort().map((k) => `${k}=${Array.isArray(rest[k]) ? rest[k].join(',') : rest[k]}`).join('&');
+  return base.apps.find((a) => safeEq(crypto.createHmac('sha256', a.secret).update(msg).digest('hex'), String(hmac))) || base.apps[0];
+}
+
+// First time a store opens the app: swap the session token for a permanent (offline) access token
+const exchanging = new Map();
+async function install(shop, sessionToken, app) {
+  const res = await fetch(`https://${shop}/admin/oauth/access_token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      client_id: app.id,
+      client_secret: app.secret,
+      grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+      subject_token: sessionToken,
+      subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
+      requested_token_type: 'urn:shopify:params:oauth:token-type:offline-access-token',
+    }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.access_token) throw new Error(`Install failed (HTTP ${res.status}): ${JSON.stringify(body).slice(0, 200)}`);
+  const old = await getShop(shop);
+  await saveShop(shop, { accessToken: body.access_token, scope: body.scope || '', settings: old?.settings || {}, clientId: app.id, installedAt: old?.installedAt || new Date().toISOString() });
+  forget(shop);
+  const ctx = await loadCtx(shop);
+  if (base.appUrl) {
+    await runForShop(ctx, () => gql(
+      `mutation($t:WebhookSubscriptionTopic!,$s:WebhookSubscriptionInput!){ webhookSubscriptionCreate(topic:$t, webhookSubscription:$s){ userErrors{ message } } }`,
+      { t: 'APP_UNINSTALLED', s: { callbackUrl: `${base.appUrl}/webhooks`, format: 'JSON' } }
+    )).catch((e) => console.warn('Webhook register failed', shop, e.message));
+  }
+  console.log(JSON.stringify({ installed: shop, scope: body.scope }));
+  return ctx;
+}
+
+async function requireShop(req, res, next) {
+  const t = readSessionToken(req.get('authorization'));
+  if (!t) return res.status(401).json({ error: 'Please open this app from Shopify admin.' });
+  try {
+    let ctx = await loadCtx(t.shop);
+    if (!ctx?.accessToken) {
+      if (!exchanging.has(t.shop)) exchanging.set(t.shop, install(t.shop, t.raw, t.app).finally(() => exchanging.delete(t.shop)));
+      ctx = await exchanging.get(t.shop);
+    }
+    req.ctx = ctx;
+    runForShop(ctx, next);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+}
+
+// ---------- Pages ----------
+const page = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+const privacy = fs.readFileSync(path.join(__dirname, 'public', 'privacy.html'), 'utf8');
+
+const PAGES = { '/': 'home', '/delivered': 'delivered', '/returned': 'returned', '/settings': 'settings' };
+app.get(Object.keys(PAGES), (req, res) => {
+  const shop = isShop(req.query.shop) ? req.query.shop : '';
+  res.setHeader('Content-Security-Policy', `frame-ancestors ${shop ? 'https://' + shop : 'https://*.myshopify.com'} https://admin.shopify.com;`);
+  const session = req.query.host ? 'appbridge' : '';
+  res.type('html').send(page.replace('__SESSION__', session).replace('__API_KEY__', appForQuery(req.query)?.id || '').replace('__PAGE__', PAGES[req.path]));
+});
+
+app.get('/privacy', (_req, res) => {
+  res.type('html').send(privacy.replaceAll('__APP_NAME__', base.appName).replaceAll('__EMAIL__', base.supportEmail || 'the support email on our app listing'));
+});
+
+app.get('/health', (_req, res) => res.json({ ok: true }));
+
+// ---------- Hourly check for every store ----------
+let allRunning = false;
+async function runAll() {
+  if (allRunning) return;
+  allRunning = true;
+  try {
+    for (const shop of await listActiveShops()) {
+      try {
+        const ctx = await loadCtx(shop);
+        if (ctx?.accessToken) await runForShop(ctx, runSync);
+      } catch (e) { console.error('Sync failed', shop, e.message); }
+    }
+  } catch (e) { console.error('runAll failed', e.message); }
+  finally { allRunning = false; }
+}
+
+// cron-job.org opens this link every hour so the free server wakes up and runs the check
+app.get('/cron', (req, res) => {
+  const key = String(req.query.key || '');
+  if (!base.cronSecret || !safeEq(key, base.cronSecret)) return res.status(401).json({ error: 'Invalid key' });
+  res.json({ started: !allRunning });
+  runAll();
+});
+
+// ---------- API (always for the store that opened the app) ----------
+app.get('/api/status', requireShop, async (_req, res) => {
+  let shop = null;
+  let shopError = null;
+  try { shop = await shopName(); } catch (e) { shopError = e.message; }
+  const state = getState();
+  res.json({
+    shop, shopError,
+    dryRun: config.dryRun,
+    everyMinutes: config.everyMinutes,
+    lookbackDays: config.lookbackDays,
+    startOrder: config.startOrder,
+    returnTag: config.returnTag,
+    couriers: getCouriers().map((c) => ({ name: c.name, enabled: c.enabled, configured: Boolean(c.trackUrl) })),
+    running: state.running, lastRun: state.lastRun, lastSummary: state.lastSummary, log: state.log.slice(0, 100),
+    orders: [...state.orders.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
+  });
+});
+
+app.post('/api/run', requireShop, async (_req, res) => res.json(await runSync()));
+
+app.post('/api/import', requireShop, async (req, res) => {
+  const rows = Array.isArray(req.body?.rows) ? req.body.rows.slice(0, 20000) : [];
+  if (!rows.length) return res.status(400).json({ error: 'No rows found in file' });
+  res.json(await runImport(rows, String(req.body.courier || 'CSV').slice(0, 30)));
+});
+
+app.get('/api/product-report', requireShop, async (req, res) => {
+  const tag = req.query.type === 'returned' ? config.returnTag : config.deliveredTag;
+  try { res.json(await productReport(tag, String(req.query.from || ''), String(req.query.to || ''))); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/api/track', requireShop, async (req, res) => {
+  const r = await trackAny(String(req.query.company || ''), String(req.query.tn || ''));
+  res.json({ courier: r.courier, status: r.status, error: r.error, raw: r.raw });
+});
+
+// Settings: courier keys are never sent back to the browser, only whether they are saved
+app.get('/api/settings', requireShop, (req, res) => {
+  const s = structuredClone(req.ctx.settings);
+  for (const [k, c] of Object.entries(s.couriers)) {
+    c.saved = {};
+    for (const f of SECRET_FIELDS) { c.saved[f] = Boolean(c[f]); c[f] = ''; }
+    c.name = COURIER_INFO[k].name;
+  }
+  res.json({ settings: s, defaults: DEFAULT_SETTINGS.couriers });
+});
+
+const cleanTag = (v, d) => String(v ?? d).replace(/['"\\,]/g, '').trim().slice(0, 40) || d;
+
+function checkUrl(u) {
+  if (!u) return '';
+  let url;
+  try { url = new URL(u); } catch { throw new Error(`Invalid tracking URL: ${u}`); }
+  const h = url.hostname;
+  if (url.protocol !== 'https:' || /[{}%]/.test(h) || /^\[|^\d+\.\d+\.\d+\.\d+$/.test(h) || /^localhost$|\.local$|\.internal$/i.test(h)) {
+    throw new Error('Tracking URL must start with https:// and use the courier\'s domain name');
+  }
+  return String(u).slice(0, 500);
+}
+
+app.post('/api/settings', requireShop, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const cur = req.ctx.settings;
+    const next = {
+      dryRun: Boolean(b.dryRun),
+      lookbackDays: Math.min(180, Math.max(1, Number(b.lookbackDays) || 30)),
+      startOrder: Number(String(b.startOrder ?? '').replace(/\D/g, '') || 0),
+      returnTag: cleanTag(b.returnTag, DEFAULT_SETTINGS.returnTag),
+      deliveredTag: cleanTag(b.deliveredTag, DEFAULT_SETTINGS.deliveredTag),
+      markDelivered: Boolean(b.markDelivered),
+      markPaidOnDelivery: Boolean(b.markPaidOnDelivery),
+      markFulfillmentDelivered: Boolean(b.markFulfillmentDelivered),
+      returnKeywords: String(b.returnKeywords ?? DEFAULT_SETTINGS.returnKeywords).slice(0, 500),
+      couriers: {},
+    };
+    for (const k of Object.keys(COURIER_INFO)) {
+      const old = cur.couriers[k];
+      const inc = b.couriers?.[k] || {};
+      const headers = String(inc.headers ?? old.headers ?? '{}').trim() || '{}';
+      try { JSON.parse(headers); } catch { throw new Error(`${COURIER_INFO[k].name}: headers must be valid JSON`); }
+      const c = {
+        enabled: Boolean(inc.enabled),
+        trackUrl: checkUrl(String(inc.trackUrl ?? old.trackUrl ?? '').trim()),
+        method: String(inc.method || 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET',
+        headers: headers.slice(0, 2000),
+        body: String(inc.body ?? old.body ?? '').slice(0, 2000),
+        statusPath: String(inc.statusPath ?? old.statusPath ?? '').slice(0, 200),
+      };
+      for (const f of SECRET_FIELDS) {
+        const v = typeof inc[f] === 'string' ? inc[f].trim() : '';
+        c[f] = inc.clear?.[f] ? '' : v ? v.slice(0, 1000) : old[f] || '';
+      }
+      if (c.enabled && !c.trackUrl) throw new Error(`${COURIER_INFO[k].name}: enter the tracking API URL or turn it off`);
+      next.couriers[k] = c;
+    }
+    const rec = await getShop(req.ctx.shop);
+    await saveShop(req.ctx.shop, { ...rec, settings: next, shop: undefined, active: undefined });
+    req.ctx.settings = mergeSettings(next);
+    req.ctx.cache = {};
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+await initDb();
+app.listen(base.port, () => {
+  console.log(`${base.appName} running on port ${base.port}`);
+  console.log(`Shopify apps configured: ${base.apps.length}`);
+  if (!base.clientId || !base.clientSecret) console.warn('WARNING: SHOPIFY_CLIENT_ID / SHOPIFY_CLIENT_SECRET not set');
+  if (base.everyMinutes > 0) {
+    setTimeout(runAll, 30 * 1000);
+    setInterval(runAll, base.everyMinutes * 60 * 1000);
+  }
+});

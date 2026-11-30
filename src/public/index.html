@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="shopify-api-key" content="__API_KEY__" />
+<script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<title>RTO Manager</title>
+<style>
+  :root {
+    --bg:#f1f2f4; --card:#ffffff; --text:#1a1c1e; --muted:#616a75; --line:#e3e5e8; --soft:#f6f7f8;
+    --brand:#0f7a55; --brand-soft:#e6f4ee; --ok:#0f7a55; --ok-soft:#e6f4ee; --warn:#8a6100; --warn-soft:#fff4d6;
+    --bad:#c4291c; --bad-soft:#fdecea; --info:#2456c7; --info-soft:#e9effc; --dark:#1f2124;
+    --shadow:0 1px 0 rgba(26,28,30,.04), 0 1px 3px rgba(26,28,30,.06);
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  ui-nav-menu { display:none; }
+  body { margin:0; font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased; }
+  main { max-width:1120px; margin:0 auto; padding:24px 16px 48px; }
+  .head { display:flex; align-items:center; gap:14px; margin-bottom:4px; }
+  .logo { width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg,#13976a,#0b5e42); display:grid; place-items:center; color:#fff; flex:none; box-shadow:var(--shadow); }
+  h1 { font-size:22px; line-height:1.2; margin:0; letter-spacing:-.01em; }
+  .muted { color:var(--muted); }
+  #pageSub { margin-top:2px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; margin-top:16px; box-shadow:var(--shadow); }
+  .card-h { display:flex; align-items:center; gap:10px; margin-bottom:4px; }
+  .card-h h2 { font-size:15px; margin:0; font-weight:650; }
+  .ico { width:30px; height:30px; border-radius:9px; display:grid; place-items:center; background:var(--brand-soft); color:var(--brand); flex:none; }
+  .ico svg { width:17px; height:17px; }
+  .ico.blue { background:var(--info-soft); color:var(--info); } .ico.amber { background:var(--warn-soft); color:var(--warn); } .ico.red { background:var(--bad-soft); color:var(--bad); }
+  .desc { color:var(--muted); font-size:13px; margin:0 0 12px 40px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:99px; font-size:12px; font-weight:550; border:1px solid var(--line); background:var(--card); white-space:nowrap; }
+  .pill::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; opacity:.8; }
+  .on { color:var(--ok); background:var(--ok-soft); border-color:transparent; }
+  .off { color:var(--muted); background:var(--soft); }
+  .warn { color:var(--warn); background:var(--warn-soft); border-color:transparent; }
+  .pill.err { color:var(--bad); background:var(--bad-soft); border-color:transparent; }
+  .pill.btn::before, #badges .pill:last-child::before { display:none; }
+  .err { color:var(--bad); }
+  button { font:inherit; background:var(--dark); color:#fff; border:1px solid var(--dark); border-radius:10px; padding:8px 16px; font-weight:600; cursor:pointer; transition:transform .05s, background .15s; box-shadow:0 1px 0 rgba(0,0,0,.15), inset 0 1px 0 rgba(255,255,255,.12); }
+  button:hover { background:#000; } button:active { transform:translateY(1px); }
+  button:disabled { opacity:.5; cursor:default; }
+  button.secondary { background:var(--card); color:var(--text); border-color:var(--line); box-shadow:var(--shadow); }
+  button.secondary:hover { background:var(--soft); }
+  select, input { font:inherit; border:1px solid #cfd3d8; border-radius:10px; padding:7px 11px; background:var(--card); color:var(--text); min-width:0; outline:none; transition:border-color .15s, box-shadow .15s; }
+  select:focus, input:focus { border-color:var(--brand); box-shadow:0 0 0 3px rgba(15,122,85,.15); }
+  input[type=file] { padding:5px 8px; }
+  label { display:flex; gap:6px; align-items:center; color:var(--muted); font-size:13px; }
+  .search { min-width:240px; padding-left:32px; background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23616a75' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px center; }
+  table { width:100%; border-collapse:separate; border-spacing:0; font-size:13px; }
+  th { text-align:left; font-size:12px; font-weight:600; color:var(--muted); background:var(--soft); padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th:first-child { border-top-left-radius:10px; } th:last-child { border-top-right-radius:10px; }
+  td { padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; white-space:nowrap; }
+  tbody tr:hover td { background:#fafbfb; }
+  tbody tr:last-child td { border-bottom:0; }
+  .scroll { overflow-x:auto; border:1px solid var(--line); border-radius:10px; margin-top:12px; }
+  .scroll[hidden], .scroll:has(> table[hidden]) { display:none; }
+  .pill.btn { cursor:pointer; color:var(--text); font-weight:500; }
+  .pill.btn:hover { background:var(--soft); }
+  .pill.sel, .pill.sel:hover { background:var(--dark); color:#fff; border-color:var(--dark); }
+  .chip { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:550; background:var(--soft); color:var(--text); white-space:nowrap; }
+  .ret .chip, .chip.ret { background:var(--bad-soft); color:var(--bad); }
+  .del .chip, .chip.del { background:var(--ok-soft); color:var(--ok); }
+  .ret, .del { font-weight:600; }
+  pre { white-space:pre-wrap; word-break:break-word; background:var(--soft); border:1px solid var(--line); padding:12px; border-radius:10px; max-height:260px; overflow:auto; font-size:12px; margin:12px 0 0; }
+  .stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; background:none; border:0; box-shadow:none; padding:0; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; box-shadow:var(--shadow); }
+  .stat .k { font-size:12px; color:var(--muted); font-weight:550; display:flex; align-items:center; gap:6px; }
+  .stat .k i { width:8px; height:8px; border-radius:50%; display:inline-block; }
+  .stat .v { font-size:26px; font-weight:700; letter-spacing:-.02em; margin-top:2px; }
+  .stat.click { cursor:pointer; transition:border-color .15s, box-shadow .15s; }
+  .stat.click:hover, .stat.click.sel { border-color:var(--dark); box-shadow:0 0 0 1px var(--dark); }
+  .topbar { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  #last { font-size:13px; }
+  details.card > summary { cursor:pointer; list-style:none; }
+  details.card > summary::-webkit-details-marker { display:none; }
+  details.card > summary .chev { margin-left:auto; color:var(--muted); transition:transform .2s; }
+  details.card[open] > summary .chev { transform:rotate(180deg); }
+  details.card[open] > summary { margin-bottom:12px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .grid2 > .card { margin-top:16px; }
+  @media (max-width:860px) { .stats { grid-template-columns:repeat(2,minmax(0,1fr)); } .grid2 { grid-template-columns:1fr; } .search { min-width:0; width:100%; } }
+  .sh { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:18px 0 6px; }
+  .chk { display:flex; gap:8px; align-items:flex-start; margin:8px 0; }
+  .chk input { margin-top:3px; }
+  .cour { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:8px 0; }
+  .cour .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:8px; margin-top:8px; }
+  .cour .grid label { text-align:left; display:flex; flex-direction:column; gap:2px; font-size:13px; }
+</style>
+</head>
+<body>
+<ui-nav-menu>
+  <a href="/" rel="home">Dashboard</a>
+  <a href="/delivered">Delivered Products</a>
+  <a href="/returned">Returned Products</a>
+  <a href="/settings">Settings</a>
+</ui-nav-menu>
+<main>
+  <div class="head">
+    <div class="logo"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg></div>
+    <div>
+      <h1 id="pageTitle">Courier RTO Manager</h1>
+      <div class="muted" id="pageSub">Syncs PostEx, M&amp;P and DEX delivery and return statuses to your Shopify orders.</div>
+    </div>
+  </div>
+  <div id="login" class="card" hidden>
+    Please open this app from your Shopify admin (Apps &gt; Courier RTO Manager).
+  </div>
+  <div id="app" hidden>
+    <div class="card" id="setupCard" hidden style="border-color:var(--warn);background:var(--warn-soft)">
+      <b>Welcome!</b> To start, open <a href="/settings" id="setupLink">Settings</a>, turn on your courier and enter its API key. The app starts in <b>Test mode</b> (no changes in Shopify) until you switch it off.
+    </div>
+    <div class="card" id="setCard" hidden>
+      <div class="card-h"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><h2>Settings</h2></div>
+      <form id="setForm">
+        <h3 class="sh">Mode</h3>
+        <label class="chk"><input type="checkbox" id="sDry" /> <span><b>Test mode</b>: only show what would change, do not change anything in Shopify. Switch off when the results look right.</span></label>
+        <h3 class="sh">Couriers</h3>
+        <p class="desc">Turn on the couriers you use and paste the API key from your courier account. Keys are stored encrypted and are never shown again.</p>
+        <div id="sCouriers"></div>
+        <h3 class="sh">Which orders</h3>
+        <div class="row">
+          <label>Check orders from the last <input id="sDays" type="number" min="1" max="180" style="width:80px" /> days</label>
+          <label>Only from order number <input id="sStart" placeholder="e.g. 1001 (empty = all)" style="width:190px" /></label>
+        </div>
+        <h3 class="sh">What to do in Shopify</h3>
+        <p class="desc">Returned: items are returned and restocked, shipping is refunded (so it is removed from sales), and the tag below is added.</p>
+        <div class="row">
+          <label>Returned tag <input id="sRetTag" /></label>
+          <label>Delivered tag <input id="sDelTag" /></label>
+        </div>
+        <label class="chk"><input type="checkbox" id="sMarkDel" /> <span>Add the Delivered tag when the courier says Delivered</span></label>
+        <label class="chk"><input type="checkbox" id="sFulDel" /> <span>Also set the Shopify fulfillment to Delivered</span></label>
+        <label class="chk"><input type="checkbox" id="sPaid" /> <span>Mark Cash on Delivery orders as Paid when delivered</span></label>
+        <details style="margin-top:8px"><summary class="muted">Advanced</summary>
+          <label style="display:block;margin-top:8px">Words that mean "returned" (comma separated)<br /><input id="sKw" style="width:100%" /></label>
+        </details>
+        <div class="row" style="margin-top:16px"><button id="sSave">Save settings</button><span id="sMsg" class="muted"></span></div>
+      </form>
+    </div>
+    <div class="card">
+      <div class="topbar">
+        <div class="row" id="badges"></div>
+        <div class="row" style="margin-left:auto"><span class="muted" id="last"></span><button id="runBtn">Run check now</button></div>
+      </div>
+    </div>
+    <div class="card row" id="stCustom" hidden style="padding:10px 16px">
+      <strong style="font-size:13px">Custom date</strong>
+      <label>From <input id="stFrom" type="date" /></label>
+      <label>To <input id="stTo" type="date" /></label>
+      <button id="stApply" type="button">Apply</button>
+    </div>
+    <div class="card stats">
+      <div class="stat click" id="boxDel" title="Click to see the orders"><div class="k"><i style="background:var(--ok)"></i>Delivered <select id="stRange" style="margin-left:auto;padding:1px 6px;font-size:12px;border-radius:7px"><option value="7">7 days</option><option value="30">30 days</option><option value="all">All</option><option value="custom">Custom</option></select></div><div class="v" id="stDel">…</div><div class="muted" id="stDelBy" style="font-size:12px"></div><div class="muted" style="font-size:12px">from Shopify · <u>see orders</u></div></div>
+      <div class="stat click" id="boxRet" title="Click to see the orders"><div class="k"><i style="background:var(--bad)"></i>Returned</div><div class="v" id="stRet">…</div><div class="muted" id="stRetBy" style="font-size:12px"></div><div class="muted" style="font-size:12px">from Shopify · <u>see orders</u></div></div>
+      <div class="stat"><div class="k"><i style="background:#8a94a0"></i>Open parcels checked</div><div class="v" id="stTotal">0</div><div class="muted" style="font-size:12px">not yet delivered/returned</div></div>
+      <div class="stat"><div class="k"><i style="background:var(--info)"></i>In progress</div><div class="v" id="stProg">0</div><div class="muted" style="font-size:12px">with the courier</div></div>
+      <div class="stat"><div class="k"><i style="background:var(--warn)"></i>Need attention</div><div class="v" id="stErr">0</div><div class="muted" style="font-size:12px">tracking errors</div></div>
+    </div>
+    <div class="card" id="listCard" hidden>
+      <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
+        <div class="row" style="gap:10px"><span class="ico" id="listIco"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><h2 id="listTitle">Orders</h2></div>
+        <div class="row"><input id="listSearch" class="search" placeholder="Search order, tracking, product" /><button id="listCsv" class="secondary" type="button">Download list</button><button id="listClose" class="secondary" type="button">Close</button></div>
+      </div>
+      <p class="desc" id="listDesc"></p>
+      <div class="row" id="listCouriers" style="gap:8px"></div>
+      <div class="scroll" style="max-height:440px;overflow:auto"><table><thead><tr><th>#</th><th>Order</th><th>Order date</th><th>Courier</th><th>Tracking</th><th>Products</th><th>Pieces</th></tr></thead><tbody id="listBody"></tbody></table></div>
+    </div>
+    <div class="card" id="stuckCard">
+      <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
+        <div class="row" style="gap:10px"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></span><h2>Stuck parcels <span class="chip" id="stuckCount" style="margin-left:4px">0</span></h2></div>
+        <div class="row"><label>Older than <input id="stuckDays" type="number" min="1" value="7" style="width:70px" /> days</label><button id="stuckCsv" class="secondary" type="button">Download list</button></div>
+      </div>
+      <p class="desc">Parcels still in transit (not delivered or returned) for more than this many days since the order was placed. Ask the courier about these.</p>
+      <div class="scroll" style="max-height:440px;overflow:auto"><table><thead><tr><th>Order</th><th>Order date</th><th>Days</th><th>Tracking</th><th>Courier</th><th>Current status</th></tr></thead><tbody id="stuckBody"></tbody></table></div>
+    </div>
+    <div class="card">
+      <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
+        <div class="row" style="gap:10px"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 3h15v13H1z"/><path d="M16 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></span><h2>Courier status of all orders</h2></div>
+        <input id="filter" class="search" placeholder="Search order, tracking, status" />
+      </div>
+      <div class="row" id="counts" style="margin-top:12px;gap:8px"></div>
+      <div class="scroll"><table><thead><tr><th>Order</th><th>Tracking</th><th>Courier</th><th>Status</th><th>Shopify</th><th>Last check</th></tr></thead><tbody id="orders"></tbody></table></div>
+    </div>
+    <div class="card" id="repCard">
+      <div class="card-h"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span><h2>Product report</h2></div>
+      <p class="desc">Which products and how many pieces are in Delivered or Returned orders (read only).</p>
+      <div class="row">
+        <select id="repType"><option value="delivered">Delivered (tag or Shopify status)</option><option value="returned">Courier Returned</option></select>
+        <label>From <input id="repFrom" type="date" /></label>
+        <label>To <input id="repTo" type="date" /></label>
+        <button id="repBtn">Show report</button>
+        <button id="repCsv" class="secondary" type="button" hidden>Download CSV</button>
+      </div>
+      <div id="repSum" class="muted" style="margin-top:10px"></div>
+      <div class="row" id="repTabs" style="margin-top:10px;gap:8px" hidden>
+        <span class="pill btn sel" id="tabProd">By product</span>
+        <span class="pill btn" id="tabOrd">By order</span>
+        <input id="repSearch" class="search" placeholder="Search order or product" />
+        <span id="repFilter" class="muted"></span>
+      </div>
+      <div class="scroll"><table id="repTable" hidden><thead><tr><th>Product</th><th>SKU</th><th>Total quantity</th><th>Orders</th></tr></thead><tbody id="repBody"></tbody></table></div>
+      <div class="scroll"><table id="ordTable" hidden><thead><tr><th>Order</th><th>Date</th><th>Product</th><th>SKU</th><th>Qty</th></tr></thead><tbody id="ordBody"></tbody></table></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></svg></span><h2>Upload courier report (CSV / Excel)</h2></div>
+      <p class="desc">For couriers without an API (like DEX): download the shipments report from the courier portal and upload it here. Delivered and returned orders will be updated in Shopify.</p>
+      <div class="row">
+        <select id="impCourier"><option>DEX</option><option>M&amp;P</option><option>PostEx</option><option>Other</option></select>
+        <input id="impFile" type="file" accept=".csv,.xlsx,.xls" />
+      </div>
+      <div class="row" id="impCols" style="margin-top:10px" hidden>
+        <label>Tracking column <select id="impTn"></select></label>
+        <label>Status column <select id="impSt"></select></label>
+        <button id="impBtn">Update Shopify</button>
+      </div>
+      <pre id="impOut" hidden></pre>
+    </div>
+    <div class="card">
+      <div class="card-h"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg></span><h2>Shopify activity</h2></div>
+      <p class="desc">What the app changed in Shopify (latest first).</p>
+      <div class="scroll"><table><thead><tr><th>Time</th><th>Order</th><th>Courier</th><th>Status</th><th>Result</th></tr></thead><tbody id="log"></tbody></table></div>
+    </div>
+    <details class="card">
+      <summary class="card-h"><span class="ico red"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><h2>Test a tracking number</h2><svg class="chev" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <form class="row" id="trackForm">
+        <input id="tn" placeholder="Tracking number" required />
+        <input id="company" placeholder="Courier (PostEx / M&P / DEX)" />
+        <button>Check</button>
+      </form>
+      <pre id="trackOut" hidden></pre>
+    </details>
+  </div>
+</main>
+<script>
+const SESSION = '__SESSION__';
+const PAGE = '__PAGE__';
+const api = (p, o = {}) => fetch(p, { ...o, headers: { 'x-session': SESSION, 'Content-Type': 'application/json' } }).then(r => r.json());
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const actionText = { 'dry-run-shipping':'Test mode: shipping would be refunded', 'shipping-returned':'Shipping refunded (removed from sales)', 'dry-run':'Test mode: no changes made', 'dry-run-delivered':'Test mode: would add Delivered tag (no changes made)', 'delivered-delivered-paid':'Marked delivered + paid', 'delivered-delivered':'Marked delivered', 'delivered-paid':'Marked paid', 'delivered-tag':'Delivered tag added', refunded:'Refunded + restocked', 'items-returned':'Items returned + restocked (COD)', cancelled:'Order cancelled + restocked', 'tag-only':'Tag added only', 'already-tagged':'Already tagged' };
+
+let ORDERS = [], PICK = '';
+function parseCsv(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const head = (rows.shift() || []).map(h => h.trim());
+  return rows.filter(r => r.some(c => c.trim())).map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] || '').trim()])));
+}
+let STUCK = [];
+function renderStuck() {
+  const days = Math.max(1, Number(stuckDays.value) || 7);
+  const now = Date.now();
+  STUCK = ORDERS.filter(o => o.status && !o.isReturn && !o.isDelivered && !/^delivered/i.test(o.status) && o.createdAt)
+    .map(o => ({ ...o, age: Math.floor((now - new Date(o.createdAt).getTime()) / 86400000) }))
+    .filter(o => o.age > days).sort((a, b) => b.age - a.age);
+  stuckCount.textContent = STUCK.length;
+  stuckCount.className = 'chip' + (STUCK.length ? ' ret' : '');
+  stuckBody.innerHTML = STUCK.slice(0, 500).map(o => `<tr><td>${esc(o.order)}</td><td>${esc(String(o.createdAt).slice(0, 10))}</td><td><b>${o.age}</b></td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td><td><span class="chip">${esc(o.status)}</span></td></tr>`).join('')
+    || `<tr><td colspan="6" class="muted">No parcels stuck for more than ${days} days</td></tr>`;
+}
+function renderOrders() {
+  const groups = {};
+  const keyOf = o => o.status || (o.error && /No automatic tracking/.test(o.error) ? 'Use report upload' : o.error ? 'Error' : 'Unknown');
+  for (const o of ORDERS) { const k = keyOf(o); groups[k] = (groups[k] || 0) + 1; }
+  counts.innerHTML = `<span class="pill btn ${PICK === '' ? 'sel' : ''}" data-k="">All (${ORDERS.length})</span>` +
+    Object.entries(groups).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="pill btn ${PICK === k ? 'sel' : ''}" data-k="${esc(k)}">${esc(k)} (${n})</span>`).join('');
+  counts.querySelectorAll('.btn').forEach(b => b.onclick = () => { PICK = b.dataset.k; renderOrders(); });
+  const q = filter.value.trim().toLowerCase();
+  const rows = ORDERS.filter(o => (!PICK || keyOf(o) === PICK) && (!q || [o.order, o.tracking, o.status, o.courier].join(' ').toLowerCase().includes(q)));
+  orders.innerHTML = rows.slice(0, 500).map(o => `<tr><td>${esc(o.order)}</td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td>
+    <td class="${o.isReturn ? 'ret' : /^delivered/i.test(o.status) ? 'del' : ''}">${o.status ? `<span class="chip">${esc(o.status)}</span>` : esc((o.error && /No automatic tracking/.test(o.error) ? 'Use report upload' : o.error) || '-')}</td>
+    <td>${esc(o.action ? (actionText[o.action] || o.action) : '-')}</td>
+    <td>${new Date(o.checkedAt).toLocaleString()}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Click "Run check now" to load the status of every order</td></tr>';
+}
+
+async function load() {
+  const s = await api('/api/status');
+  ORDERS = s.orders || []; renderOrders(); renderStuck();
+  const nDel = ORDERS.filter(o => o.isDelivered || /^delivered/i.test(o.status || '')).length;
+  const nRet = ORDERS.filter(o => o.isReturn).length;
+  const nErr = ORDERS.filter(o => !o.status && o.error && !/No automatic tracking/.test(o.error)).length;
+  stTotal.textContent = ORDERS.length.toLocaleString();
+  stProg.textContent = Math.max(0, ORDERS.filter(o => o.status).length - nDel - nRet).toLocaleString(); stErr.textContent = nErr.toLocaleString();
+  const b = [];
+  b.push(s.shop ? `<span class="pill on">Store: ${esc(s.shop.name)}</span>` : `<span class="pill err">Shopify not connected: ${esc(s.shopError)}</span>`);
+  b.push(s.dryRun ? '<span class="pill warn">TEST MODE</span>' : '<span class="pill on">LIVE</span>');
+  setupCard.hidden = PAGE === 'settings' || s.couriers.some(c => c.enabled);
+  for (const c of s.couriers) b.push(`<span class="pill ${c.enabled && c.configured ? 'on' : 'off'}">${esc(c.name)}: ${c.enabled && c.configured ? 'ON' : 'OFF'}</span>`);
+  b.push(`<span class="pill">Every ${s.everyMinutes} min, ${s.startOrder ? 'orders from #' + s.startOrder + ' onwards' : 'last ' + s.lookbackDays + ' days'}</span>`);
+  badges.innerHTML = b.join('');
+  last.textContent = s.running ? 'Running...' : s.lastRun ? `Last check ${new Date(s.lastRun).toLocaleString()} · ${s.lastSummary.returned} returns, ${s.lastSummary.delivered ?? 0} delivered, ${s.lastSummary.errors} errors` : 'No check has run yet';
+  log.innerHTML = s.log.map(l => `<tr><td>${new Date(l.at).toLocaleString()}</td><td>${esc(l.order)}<div class="muted">${esc(l.tracking)}</div></td><td>${esc(l.courier)}</td><td>${esc(l.status)}</td><td class="${l.error ? 'err' : ''}">${esc(l.error || actionText[l.action] || l.action)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No activity yet</td></tr>';
+}
+const FIELDS = [['trackUrl', 'Tracking API URL ({tn} = tracking number)'], ['method', 'Method (GET or POST)'], ['headers', 'Headers (JSON, {token} = your key)'], ['body', 'Body (for POST)'], ['statusPath', 'Status field in the response']];
+async function loadSettings() {
+  const r = await api('/api/settings');
+  if (r.error) { sMsg.textContent = r.error; return; }
+  const s = r.settings;
+  sDry.checked = s.dryRun; sDays.value = s.lookbackDays; sStart.value = s.startOrder || '';
+  sRetTag.value = s.returnTag; sDelTag.value = s.deliveredTag; sMarkDel.checked = s.markDelivered;
+  sFulDel.checked = s.markFulfillmentDelivered; sPaid.checked = s.markPaidOnDelivery; sKw.value = s.returnKeywords;
+  sCouriers.innerHTML = Object.entries(s.couriers).map(([k, c]) => `
+    <div class="cour" data-k="${k}">
+      <label class="chk" style="margin:0"><input type="checkbox" data-f="enabled" ${c.enabled ? 'checked' : ''} /> <b>${esc(c.name)}</b></label>
+      <div class="grid">
+        ${['token', 'username', 'password'].filter(f => k !== 'postex' || f === 'token').map(f => `<label>${f === 'token' ? 'API key / token' : f[0].toUpperCase() + f.slice(1)}
+          <input type="password" autocomplete="off" data-f="${f}" placeholder="${c.saved[f] ? 'Saved (type to replace)' : 'Not set'}" /></label>`).join('')}
+      </div>
+      <details style="margin-top:6px"><summary class="muted">API details${k === 'postex' ? ' (already filled for PostEx)' : ' (ask your courier for these)'}</summary>
+        <div class="grid">${FIELDS.map(([f, l]) => `<label>${l}<input data-f="${f}" value="${esc(c[f])}" /></label>`).join('')}</div>
+      </details>
+    </div>`).join('');
+}
+async function saveSettings(e) {
+  e.preventDefault();
+  const couriers = {};
+  for (const box of sCouriers.querySelectorAll('.cour')) {
+    const c = {};
+    for (const i of box.querySelectorAll('[data-f]')) c[i.dataset.f] = i.type === 'checkbox' ? i.checked : i.value;
+    couriers[box.dataset.k] = c;
+  }
+  sSave.disabled = true; sMsg.textContent = 'Saving...';
+  const r = await api('/api/settings', { method: 'POST', body: JSON.stringify({
+    dryRun: sDry.checked, lookbackDays: sDays.value, startOrder: sStart.value, returnTag: sRetTag.value, deliveredTag: sDelTag.value,
+    markDelivered: sMarkDel.checked, markFulfillmentDelivered: sFulDel.checked, markPaidOnDelivery: sPaid.checked, returnKeywords: sKw.value, couriers }) });
+  sSave.disabled = false;
+  sMsg.textContent = r.error ? 'Error: ' + r.error : 'Saved.';
+  sMsg.className = r.error ? 'err' : 'muted';
+  if (!r.error) loadSettings();
+}
+setForm.onsubmit = saveSettings;
+if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
+  document.getElementById('app').hidden = false;
+  filter.oninput = renderOrders;
+  async function loadTotals() {
+    const v = stRange.value;
+    stCustom.hidden = v !== 'custom';
+    let from = '', to = '';
+    if (v === 'custom') { from = stFrom.value; to = stTo.value; if (!from && !to) { stDel.textContent = '-'; stRet.textContent = '-'; return; } }
+    else if (v !== 'all') from = new Date(Date.now() - Number(v) * 86400000).toISOString().slice(0, 10);
+    stDel.textContent = '…'; stRet.textContent = '…';
+    const [d, r] = await Promise.all(['delivered', 'returned'].map(t => api(`/api/product-report?type=${t}&from=${from}&to=${to}`).catch(() => ({}))));
+    TOT = { delivered: d, returned: r, label: stRange.value === 'custom' ? `${from || '…'} to ${to || 'today'}` : stRange.value === 'all' ? 'all orders' : `last ${stRange.value} days` };
+    if (!listCard.hidden) showList(LIST);
+    const split = x => { const by = {}; for (const o of (x.orders || [])) by[o.courier || 'Other'] = (by[o.courier || 'Other'] || 0) + 1; return Object.entries(by).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c}: <b>${n}</b>`).join(' · '); };
+    stDelBy.innerHTML = split(d); stRetBy.innerHTML = split(r);
+    stDel.textContent = d.totalOrders != null ? d.totalOrders.toLocaleString() : '-';
+    stRet.textContent = r.totalOrders != null ? r.totalOrders.toLocaleString() : '-';
+  }
+  let TOT = {}, LIST = '', LISTC = '';
+  function showList(kind) {
+    LIST = kind; const data = TOT[kind] || {}; const all = data.orders || [];
+    listCard.hidden = false; boxDel.classList.toggle('sel', kind === 'delivered'); boxRet.classList.toggle('sel', kind === 'returned');
+    listTitle.textContent = `${kind === 'delivered' ? 'Delivered' : 'Returned'} orders (${all.length})`;
+    listIco.className = 'ico' + (kind === 'returned' ? ' red' : '');
+    listDesc.textContent = `${kind === 'delivered' ? 'Orders tagged "Courier Delivered" or with Shopify status Delivered' : 'Orders tagged "Courier Returned"'}, ${TOT.label}, counted by order date.`;
+    const by = {}; for (const o of all) by[o.courier || 'Other'] = (by[o.courier || 'Other'] || 0) + 1;
+    listCouriers.innerHTML = `<span class="pill btn ${!LISTC ? 'sel' : ''}" data-c="">All (${all.length})</span>` + Object.entries(by).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<span class="pill btn ${LISTC === c ? 'sel' : ''}" data-c="${esc(c)}">${esc(c)} (${n})</span>`).join('');
+    listCouriers.querySelectorAll('.btn').forEach(b => b.onclick = () => { LISTC = b.dataset.c; showList(LIST); });
+    const q = listSearch.value.trim().toLowerCase();
+    const rows = all.filter(o => (!LISTC || (o.courier || 'Other') === LISTC) && (!q || (o.order + ' ' + (o.tracking || '') + ' ' + o.items.map(i => i.product).join(' ')).toLowerCase().includes(q)));
+    listBody.innerHTML = rows.slice(0, 2000).map((o, i) => `<tr><td class="muted">${i + 1}</td><td><b>${esc(o.order)}</b></td><td>${esc(o.date)}</td><td><span class="chip">${esc(o.courier || '-')}</span></td><td>${esc(o.tracking || '-')}</td><td style="white-space:normal">${o.items.map(it => `${esc(it.product)} × ${it.qty}`).join('<br>')}</td><td>${o.items.reduce((a, it) => a + it.qty, 0)}</td></tr>`).join('')
+      || '<tr><td colspan="7" class="muted">No orders in this date range</td></tr>';
+  }
+  boxDel.onclick = e => { if (e.target.tagName !== 'SELECT' && e.target.tagName !== 'OPTION') { LISTC = ''; showList('delivered'); } };
+  boxRet.onclick = () => { LISTC = ''; showList('returned'); };
+  listSearch.oninput = () => showList(LIST);
+  listClose.onclick = () => { listCard.hidden = true; boxDel.classList.remove('sel'); boxRet.classList.remove('sel'); };
+  listCsv.onclick = () => {
+    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const all = (TOT[LIST] || {}).orders || [];
+    const lines = [['Order', 'Order date', 'Courier', 'Tracking', 'Product', 'SKU', 'Quantity'].map(q).join(',')]
+      .concat(all.flatMap(o => o.items.map(it => [o.order, o.date, o.courier, o.tracking, it.product, it.sku, it.qty].map(q).join(','))));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+    a.download = `${LIST}-orders-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  };
+  stRange.onchange = loadTotals;
+  stApply.onclick = loadTotals;
+  if (PAGE !== 'delivered' && PAGE !== 'returned') { loadTotals(); setInterval(loadTotals, 10 * 60 * 1000); }
+  stuckDays.oninput = renderStuck;
+  stuckCsv.onclick = () => {
+    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const lines = [['Order', 'Order date', 'Days', 'Tracking', 'Courier', 'Status'].map(q).join(',')]
+      .concat(STUCK.map(o => [o.order, String(o.createdAt).slice(0, 10), o.age, o.tracking, o.courier, o.status].map(q).join(',')));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+    a.download = `stuck-parcels-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  };
+  load(); setInterval(load, 15000);
+  runBtn.onclick = async () => { runBtn.disabled = true; last.textContent = 'Running...'; await api('/api/run', { method: 'POST' }); runBtn.disabled = false; load(); };
+  let REP = null;
+  repBtn.onclick = async () => {
+    repBtn.disabled = true; repSum.textContent = 'Loading...'; repTable.hidden = true; repCsv.hidden = true;
+    const r = await api(`/api/product-report?type=${repType.value}&from=${repFrom.value}&to=${repTo.value}`);
+    repBtn.disabled = false;
+    if (r.error) { repSum.textContent = 'Error: ' + r.error; return; }
+    REP = r; PROD = ''; repSearch.value = '';
+    repSum.textContent = `${r.totalOrders} orders, ${r.totalQty} pieces, ${r.products.length} products. Click a product to see its orders.`;
+    repTabs.hidden = !r.products.length; repCsv.hidden = !r.products.length;
+    showTab('prod');
+  };
+  let PROD = '', TAB = 'prod';
+  function showTab(t) {
+    TAB = t; tabProd.classList.toggle('sel', t === 'prod'); tabOrd.classList.toggle('sel', t === 'ord');
+    const q = repSearch.value.trim().toLowerCase();
+    repFilter.innerHTML = PROD ? `Product: <b>${esc(PROD)}</b> <a href="#" id="clearProd">show all</a>` : '';
+    if (PROD) document.getElementById('clearProd').onclick = e => { e.preventDefault(); PROD = ''; showTab(TAB); };
+    if (t === 'prod') {
+      const list = REP.products.filter(p => !q || (p.product + ' ' + p.sku).toLowerCase().includes(q));
+      repBody.innerHTML = list.map((p, i) => `<tr style="cursor:pointer" data-p="${esc(p.product)}"><td><u>${esc(p.product)}</u></td><td>${esc(p.sku)}</td><td><b>${p.qty}</b></td><td>${p.orders}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No orders with this tag in this date range</td></tr>';
+      repBody.querySelectorAll('tr[data-p]').forEach(tr => tr.onclick = () => { PROD = tr.dataset.p; showTab('ord'); });
+    } else {
+      const rows = [];
+      for (const o of REP.orders) for (const it of o.items) {
+        if (PROD && it.product !== PROD) continue;
+        if (q && !(o.order + ' ' + it.product + ' ' + it.sku).toLowerCase().includes(q)) continue;
+        rows.push(`<tr><td>${esc(o.order)}</td><td>${esc(o.date)}</td><td>${esc(it.product)}</td><td>${esc(it.sku)}</td><td><b>${it.qty}</b></td></tr>`);
+      }
+      ordBody.innerHTML = rows.slice(0, 3000).join('') || '<tr><td colspan="5" class="muted">No matching orders</td></tr>';
+    }
+    repTable.hidden = t !== 'prod'; ordTable.hidden = t !== 'ord';
+  }
+  tabProd.onclick = () => showTab('prod');
+  tabOrd.onclick = () => showTab('ord');
+  repSearch.oninput = () => REP && showTab(TAB);
+  repCsv.onclick = () => {
+    const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+    const lines = [['Product', 'SKU', 'Total quantity', 'Orders'].map(q).join(',')]
+      .concat(REP.products.map(p => [p.product, p.sku, p.qty, p.orders].map(q).join(',')))
+      .concat(['', ['Order', 'Date', 'Product', 'SKU', 'Quantity'].map(q).join(',')])
+      .concat(REP.orders.flatMap(o => o.items.map(i => [o.order, o.date, i.product, i.sku, i.qty].map(q).join(','))));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+    a.download = `${repType.value}-products-${repFrom.value || 'all'}-${repTo.value || 'today'}.csv`;
+    a.click();
+  };
+  if (PAGE === 'settings') {
+    for (const c of document.querySelectorAll('#app > .card')) c.hidden = c.id !== 'setCard';
+    pageTitle.textContent = 'Settings';
+    pageSub.textContent = 'Your couriers, API keys and what the app should do in Shopify.';
+    loadSettings();
+  }
+  if (PAGE === 'delivered' || PAGE === 'returned') {
+    for (const c of document.querySelectorAll('#app > .card')) if (c.id !== 'repCard') c.hidden = true;
+    repType.value = PAGE;
+    pageTitle.textContent = PAGE === 'delivered' ? 'Delivered Products' : 'Returned Products';
+    pageSub.textContent = `${PAGE === 'delivered' ? 'Products and quantities in delivered orders (tag "Courier Delivered" or Shopify status Delivered)' : 'Products and quantities in orders tagged "Courier Returned"'}. Pick dates to filter.`;
+    setTimeout(() => repBtn.click(), 0);
+  }
+  let IMP = [];
+  impFile.onchange = async () => {
+    const f = impFile.files[0]; if (!f) return;
+    impOut.hidden = false; impOut.textContent = 'Reading file...';
+    try {
+      if (window.XLSX) {
+        const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+        IMP = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: false });
+      } else if (/\.csv$/i.test(f.name)) {
+        IMP = parseCsv(await f.text());
+      } else throw new Error('Excel reader did not load. Save the file as CSV and try again.');
+    } catch (e) { impOut.textContent = 'Could not read file: ' + e.message; return; }
+    if (!IMP.length) { impOut.textContent = 'No rows found in file.'; return; }
+    const cols = Object.keys(IMP[0]);
+    const opts = cols.map(c => `<option>${esc(c)}</option>`).join('');
+    impTn.innerHTML = opts; impSt.innerHTML = opts;
+    impTn.value = cols.find(c => /track|awb|cn\b|consign|airway/i.test(c)) || cols[0];
+    impSt.value = cols.find(c => /status/i.test(c)) || cols[1] || cols[0];
+    impCols.hidden = false;
+    impOut.textContent = `${IMP.length} rows found. Check the columns, then click "Update Shopify".`;
+  };
+  impBtn.onclick = async () => {
+    const rows = IMP.map(r => ({ tracking: r[impTn.value], status: r[impSt.value] })).filter(r => r.tracking && r.status);
+    impBtn.disabled = true; impOut.textContent = `Updating ${rows.length} rows...`;
+    const r = await api('/api/import', { method: 'POST', body: JSON.stringify({ courier: impCourier.value, rows }) });
+    impBtn.disabled = false;
+    impOut.textContent = r.error ? 'Error: ' + r.error : r.skipped ? 'A check is already running, try again in a minute.' :
+      `Done${r.dryRun ? ' (TEST MODE: no changes made)' : ''}. Matched ${r.checked} orders: ${r.delivered} delivered, ${r.returned} returned, ${r.errors} errors. ${r.notFound} tracking numbers not found in open Shopify orders.`;
+    load();
+  };
+  trackForm.onsubmit = async e => { e.preventDefault(); trackOut.hidden = false; trackOut.textContent = 'Checking...';
+    const r = await api('/api/track?tn=' + encodeURIComponent(tn.value) + '&company=' + encodeURIComponent(company.value));
+    trackOut.textContent = (r.status ? `Courier: ${r.courier}\nStatus: ${r.status}\n\n` : `No status found. ${r.error || ''}\n\n`) + JSON.stringify(r.raw ?? {}, null, 2).slice(0, 3000); };
+}
+</script>
+</body>
+</html>
