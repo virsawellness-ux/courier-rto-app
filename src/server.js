@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { base, config, getCouriers, mergeSettings, runForShop, DEFAULT_SETTINGS, COURIER_INFO, SECRET_FIELDS } from './config.js';
 import { runSync, runImport, getState, dropState } from './sync.js';
 import { trackAny } from './couriers.js';
-import { shopName, productReport, gql } from './shopify.js';
+import { shopName, productReport, gql, orderCheck } from './shopify.js';
 import { initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop } from './db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -206,6 +206,11 @@ app.get('/api/product-report', requireShop, async (req, res) => {
 app.get('/api/track', requireShop, async (req, res) => {
   const r = await trackAny(String(req.query.company || ''), String(req.query.tn || ''));
   res.json({ courier: r.courier, status: r.status, error: r.error, raw: r.raw });
+});
+
+app.get('/api/order-check', requireShop, async (req, res) => {
+  try { res.json(await orderCheck(String(req.query.name || ''))); }
+  catch (e) { res.status(400).json({ error: e.message }); }
 });
 
 // Settings: courier keys are never sent back to the browser, only whether they are saved

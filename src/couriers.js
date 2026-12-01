@@ -20,13 +20,29 @@ function deepFind(obj, key, depth = 0) {
 // "domestic_delivered" -> "Domestic Delivered"
 const humanize = (s) => (/^[a-z0-9_]+$/i.test(s) && s.includes('_') ? s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : s);
 
+// Tracking events may come newest-first or oldest-first: sort oldest -> newest by time / tag id
+const evTime = (e) => {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(String(e?.TransactionTime || e?.transactionTime || ''));
+  return m ? Date.UTC(+m[3], +m[1] - 1, +m[2], +m[4], +m[5], +(m[6] || 0)) : NaN;
+};
+function byTime(list) {
+  if (!list.some((e) => e && typeof e === 'object' && (e.TransactionTime || e.TrackingTagID))) return list;
+  return list.map((e, i) => ({ e, i })).sort((a, b) => {
+    const ta = evTime(a.e); const tb = evTime(b.e);
+    if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb) return ta - tb;
+    const ia = Number(a.e?.TrackingTagID); const ib = Number(b.e?.TrackingTagID);
+    if (Number.isFinite(ia) && Number.isFinite(ib) && ia !== ib) return ia - ib;
+    return a.i - b.i;
+  }).map((x) => x.e);
+}
+
 function getPath(obj, path) {
   if (!path) return undefined;
   if (path.startsWith('**.')) return deepFind(obj, path.slice(3));
   // "-1" on a list = last item (e.g. latest tracking event)
   return path.split('.').reduce((o, k) => {
     if (o == null) return undefined;
-    if (Array.isArray(o) && /^-\d+$/.test(k)) return o[o.length + Number(k)];
+    if (Array.isArray(o) && /^-\d+$/.test(k)) return byTime(o)[o.length + Number(k)];
     return o[k];
   }, obj);
 }

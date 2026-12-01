@@ -37,18 +37,54 @@ async function sinceDate() {
     cache.startFor = config.startOrder;
     cache.startDate = null;
     try {
-      const d = await gql(`query($q:String!){ orders(first:1, query:$q){ nodes{ name createdAt } } }`, { q: `name:${config.startOrder}` });
-      const o = d.orders.nodes.find((n) => orderNumber(n.name) === config.startOrder);
-      if (o) cache.startDate = o.createdAt.slice(0, 10);
+      // Order names can have a prefix (e.g. "VP-275478"): take it from the latest order
+      const last = await gql(`{ orders(first:1, sortKey:CREATED_AT, reverse:true){ nodes{ name } } }`);
+      const prefix = String(last.orders.nodes[0]?.name || '').replace(/\d+$/, '');
+      for (const q of [...new Set([`name:${prefix}${config.startOrder}`, `name:${config.startOrder}`])]) {
+        const d = await gql(`query($q:String!){ orders(first:5, query:$q){ nodes{ name createdAt } } }`, { q });
+        const o = d.orders.nodes.find((n) => orderNumber(n.name) === config.startOrder);
+        if (o) { cache.startDate = o.createdAt.slice(0, 10); break; }
+      }
     } catch { /* use fallback */ }
   }
   return cache.startDate || fallback;
 }
 
+const candidateQuery = (since) => `created_at:>=${since} AND fulfillment_status:shipped AND -tag:'${config.returnTag}' AND -tag:'${config.deliveredTag}' AND -status:cancelled`;
+
+// "Why is this order not checked?" (read only)
+export async function orderCheck(name) {
+  const clean = String(name || '').trim().replace(/^#/, '').replace(/[^A-Za-z0-9-]/g, '');
+  if (!clean) throw new Error('Enter an order number');
+  const since = await sinceDate();
+  const d = await gql(
+    `query($q:String!){ orders(first:5, query:$q){ nodes{ name createdAt cancelledAt closed displayFulfillmentStatus displayFinancialStatus tags
+      fulfillments(first:10){ displayStatus trackingInfo(first:5){ number company } } } } }`,
+    { q: `name:${clean}` }
+  );
+  const o = d.orders.nodes.find((n) => n.name.replace(/^#/, '').toUpperCase() === clean.toUpperCase()) || d.orders.nodes[0];
+  if (!o) return { found: false, reasons: [`Order ${clean} not found in Shopify`] };
+  const inList = await gql(`query($q:String!){ orders(first:1, query:$q){ nodes{ name } } }`, { q: `${candidateQuery(since)} AND name:${clean}` });
+  const reasons = [];
+  if (o.createdAt.slice(0, 10) < since) reasons.push(`Order date ${o.createdAt.slice(0, 10)} is before the start date ${since}`);
+  if (!inRange(o.name)) reasons.push(`Order number is below the "Only from order number" setting (${config.startOrder})`);
+  if (o.cancelledAt) reasons.push('Order is cancelled in Shopify');
+  if (o.tags.includes(config.returnTag)) reasons.push(`Already tagged "${config.returnTag}"`);
+  if (o.tags.includes(config.deliveredTag)) reasons.push(`Already tagged "${config.deliveredTag}"`);
+  if (o.displayFulfillmentStatus !== 'FULFILLED') reasons.push(`Shopify fulfillment status is ${o.displayFulfillmentStatus} (only FULFILLED orders are checked)`);
+  const tracks = o.fulfillments.flatMap((f) => f.trackingInfo).filter((t) => t.number);
+  if (!tracks.length) reasons.push('No tracking number on the fulfillment');
+  return {
+    found: true, order: o.name, createdAt: o.createdAt, cancelled: Boolean(o.cancelledAt), closed: o.closed,
+    fulfillment: o.displayFulfillmentStatus, financial: o.displayFinancialStatus, tags: o.tags, tracking: tracks,
+    inCheckList: inList.orders.nodes.length > 0 && inRange(o.name), since, reasons,
+  };
+}
+
 // Fulfilled orders (from START_ORDER onwards) that are not yet tagged
 export async function listCandidateOrders() {
   const since = await sinceDate();
-  const q = `created_at:>=${since} AND fulfillment_status:shipped AND -tag:'${config.returnTag}' AND -tag:'${config.deliveredTag}' AND -status:cancelled`;
+  const q = candidateQuery(since);
   const out = [];
   let after = null;
   do {
