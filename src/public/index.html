@@ -314,10 +314,11 @@ async function loadSettings() {
     <div class="cour" data-k="${k}">
       <label class="chk" style="margin:0"><input type="checkbox" data-f="enabled" ${c.enabled ? 'checked' : ''} /> <b>${esc(c.name)}</b></label>
       <div class="grid">
-        ${['token', 'username', 'password'].filter(f => k !== 'postex' || f === 'token').map(f => `<label>${f === 'token' ? 'API key / token' : f[0].toUpperCase() + f.slice(1)}
+        ${k === 'mnp' ? '<span class="muted">No API key needed. Just turn it on: the app uses M&amp;P\'s tracking API with your consignment numbers.</span>' : ''}
+        ${['token', 'username', 'password'].filter(f => k !== 'mnp' && (k !== 'postex' || f === 'token')).map(f => `<label>${f === 'token' ? 'API key / token' : f[0].toUpperCase() + f.slice(1)}
           <input type="password" autocomplete="off" data-f="${f}" placeholder="${c.saved[f] ? 'Saved (type to replace)' : 'Not set'}" /></label>`).join('')}
       </div>
-      <details style="margin-top:6px"><summary class="muted">API details${k === 'postex' ? ' (already filled for PostEx)' : ' (ask your courier for these)'}</summary>
+      <details style="margin-top:6px"><summary class="muted">API details${k === 'dex' ? ' (ask your courier for these)' : ' (already filled)'}</summary>
         <div class="grid">${FIELDS.map(([f, l]) => `<label>${l}<input data-f="${f}" value="${esc(c[f])}" /></label>`).join('')}</div>
       </details>
     </div>`).join('');
