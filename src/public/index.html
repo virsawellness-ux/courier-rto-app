@@ -230,6 +230,7 @@
         <input id="tn" placeholder="Tracking number" required />
         <input id="company" placeholder="Courier (PostEx / M&P / DEX)" />
         <button>Check</button>
+        <button type="button" class="secondary" id="whyBtn" title="Enter an order number like VP-279863">Why is this order not updated?</button>
       </form>
       <pre id="trackOut" hidden></pre>
     </details>
@@ -489,6 +490,16 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     impOut.textContent = r.error ? 'Error: ' + r.error : r.skipped ? 'A check is already running, try again in a minute.' :
       `Done${r.dryRun ? ' (TEST MODE: no changes made)' : ''}. Matched ${r.checked} orders: ${r.delivered} delivered, ${r.returned} returned, ${r.errors} errors. ${r.notFound} tracking numbers not found in open Shopify orders.`;
     load();
+  };
+  whyBtn.onclick = async () => {
+    trackOut.hidden = false; trackOut.textContent = 'Checking order in Shopify...';
+    const r = await api('/api/order-check?name=' + encodeURIComponent(tn.value));
+    if (r.error) { trackOut.textContent = 'Error: ' + r.error; return; }
+    if (!r.found) { trackOut.textContent = r.reasons.join('\n'); return; }
+    trackOut.textContent = (r.inCheckList ? 'This order IS in the hourly check list.' : 'This order is NOT in the hourly check list.') +
+      (r.reasons.length ? '\nReason(s):\n- ' + r.reasons.join('\n- ') : '') +
+      `\n\nOrder ${r.order} · ${r.createdAt.slice(0, 10)} · fulfillment ${r.fulfillment} · payment ${r.financial} · ${r.cancelled ? 'CANCELLED' : 'not cancelled'}${r.closed ? ' · archived' : ''}` +
+      `\nTags: ${r.tags.join(', ') || '-'}\nTracking: ${r.tracking.map(t => t.number + ' (' + (t.company || '?') + ')').join(', ') || '-'}\nChecking orders from: ${r.since}`;
   };
   trackForm.onsubmit = async e => { e.preventDefault(); trackOut.hidden = false; trackOut.textContent = 'Checking...';
     const r = await api('/api/track?tn=' + encodeURIComponent(tn.value) + '&company=' + encodeURIComponent(company.value));
