@@ -255,11 +255,11 @@ app.post('/api/settings', requireShop, async (req, res) => {
       try { JSON.parse(headers); } catch { throw new Error(`${COURIER_INFO[k].name}: headers must be valid JSON`); }
       const c = {
         enabled: Boolean(inc.enabled),
-        trackUrl: checkUrl(String(inc.trackUrl ?? old.trackUrl ?? '').trim()),
+        trackUrl: checkUrl(String(inc.trackUrl ?? old.trackUrl ?? '').trim() || DEFAULT_SETTINGS.couriers[k].trackUrl),
         method: String(inc.method || 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET',
         headers: headers.slice(0, 2000),
         body: String(inc.body ?? old.body ?? '').slice(0, 2000),
-        statusPath: String(inc.statusPath ?? old.statusPath ?? '').slice(0, 200),
+        statusPath: String(String(inc.statusPath ?? old.statusPath ?? '').trim() || DEFAULT_SETTINGS.couriers[k].statusPath).slice(0, 200),
       };
       for (const f of SECRET_FIELDS) {
         const v = typeof inc[f] === 'string' ? inc[f].trim() : '';

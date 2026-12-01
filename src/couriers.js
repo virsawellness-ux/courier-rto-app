@@ -23,7 +23,12 @@ const humanize = (s) => (/^[a-z0-9_]+$/i.test(s) && s.includes('_') ? s.replace(
 function getPath(obj, path) {
   if (!path) return undefined;
   if (path.startsWith('**.')) return deepFind(obj, path.slice(3));
-  return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+  // "-1" on a list = last item (e.g. latest tracking event)
+  return path.split('.').reduce((o, k) => {
+    if (o == null) return undefined;
+    if (Array.isArray(o) && /^-\d+$/.test(k)) return o[o.length + Number(k)];
+    return o[k];
+  }, obj);
 }
 
 // Agar STATUS_PATH set nahi, to response mein status jaisa koi bhi field dhoondo
@@ -65,15 +70,25 @@ export function isDeliveredStatus(status) {
   return /\bdelivered\b/.test(s);
 }
 
-export function pickCouriers(trackingCompany) {
+// Guess the courier from the tracking number when Shopify's courier name doesn't tell us
+// (M&P CNs: 15 digits starting with 5, PostEx: 14 digits, DEX: "PK-DEX...")
+export function courierFromNumber(tn) {
+  const t = String(tn || '').trim().toUpperCase();
+  if (/^(PK-)?DEX/.test(t)) return 'dex';
+  if (/^5\d{14}$/.test(t)) return 'mnp';
+  if (/^\d{14}$/.test(t)) return 'postex';
+  return '';
+}
+
+// -> { list: couriers to ask, known: the courier we think it is (or null) }
+export function pickCouriers(trackingCompany, tn = '') {
   const couriers = getCouriers();
-  const enabled = couriers.filter((c) => c.enabled && c.trackUrl);
+  const ready = (c) => c.enabled && c.trackUrl;
   const company = String(trackingCompany || '').toLowerCase();
-  const match = enabled.filter((c) => c.aliases.some((a) => company.includes(a)));
-  if (match.length) return match;
-  // Known courier that is not connected (e.g. DEX without API): don't ask other couriers
-  if (couriers.some((c) => c.aliases.some((a) => company.includes(a)))) return [];
-  return enabled; // unknown courier name: try all
+  let known = couriers.find((c) => c.aliases.some((a) => company.includes(a)));
+  if (!known) { const k = courierFromNumber(tn); known = couriers.find((c) => c.key === k); }
+  if (known) return { list: ready(known) ? [known] : [], known };
+  return { list: couriers.filter(ready), known: null }; // unknown courier: try all that are on
 }
 
 export async function trackOne(c, tn) {
@@ -87,25 +102,33 @@ export async function trackOne(c, tn) {
   let json;
   try { json = JSON.parse(text); } catch { json = { raw: text }; }
   if (!res.ok) throw new Error(`${c.name} HTTP ${res.status}: ${text.slice(0, 200)}`);
-  const status = getPath(json, c.statusPath) ?? (json.raw !== undefined ? statusFromHtml(json.raw) : guessStatus(json));
+  // With a status field set, only that field counts (e.g. PostEx {"statusCode":"404"} = not a PostEx parcel)
+  const status = c.statusPath
+    ? getPath(json, c.statusPath)
+    : json.raw !== undefined ? statusFromHtml(json.raw) : guessStatus(json);
   return { courier: c.name, status: status ? humanize(String(status)) : '', raw: json };
 }
 
 export async function trackAny(trackingCompany, tn) {
   const errors = [];
   let lastRaw;
-  for (const c of pickCouriers(trackingCompany)) {
+  const { list, known } = pickCouriers(trackingCompany, tn);
+  if (!list.length) {
+    const builtIn = known && ['postex', 'mnp'].includes(known.key);
+    return {
+      courier: known?.name || trackingCompany || null, status: '', skipped: true,
+      error: builtIn ? `${known.name} is off. Turn it on in Settings.` : 'No automatic tracking for this courier. Use "Upload courier report (CSV / Excel)".',
+    };
+  }
+  for (const c of list) {
     try {
       const r = await trackOne(c, tn);
       if (r.status) return r;
       lastRaw = r.raw;
-      errors.push(`${c.name}: no status in response: ${JSON.stringify(r.raw).slice(0, 200)}`);
+      errors.push(`${c.name}: not found (${JSON.stringify(r.raw).slice(0, 150)})`);
     } catch (e) {
       errors.push(e.message);
     }
   }
-  if (!pickCouriers(trackingCompany).length) {
-    return { courier: trackingCompany || null, status: '', skipped: true, error: 'No automatic tracking for this courier. Use "Upload courier report (CSV / Excel)".' };
-  }
-  return { courier: null, status: '', error: errors.join('; '), raw: lastRaw };
+  return { courier: known?.name || null, status: '', error: errors.join('; '), raw: lastRaw };
 }

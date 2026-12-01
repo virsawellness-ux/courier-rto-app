@@ -49,7 +49,13 @@ export const DEFAULT_SETTINGS = {
       body: '',
       statusPath: 'dist.transactionStatus',
     },
-    mnp: { enabled: false, token: '', username: '', password: '', trackUrl: '', method: 'GET', headers: '{}', body: '', statusPath: '' },
+    // M&P public CN tracking API (COD API manual v2025022404, section 6.1): no key needed
+    mnp: {
+      enabled: false, token: '', username: '', password: '',
+      trackUrl: 'https://tracking.mulphilog.com.pk/api/CNTracking?consignment={tn}&id=4',
+      method: 'GET', headers: '{}', body: '',
+      statusPath: '0.tracking_Details.0.CNTrackingDetail.-1.TrackingStatus',
+    },
     dex: { enabled: false, token: '', username: '', password: '', trackUrl: '', method: 'GET', headers: '{"Authorization":"Bearer {token}"}', body: '', statusPath: '' },
   },
 };
@@ -66,7 +72,10 @@ export const SECRET_FIELDS = ['token', 'username', 'password'];
 export function mergeSettings(saved = {}) {
   const s = { ...DEFAULT_SETTINGS, ...saved, couriers: {} };
   for (const k of Object.keys(DEFAULT_SETTINGS.couriers)) {
-    s.couriers[k] = { ...DEFAULT_SETTINGS.couriers[k], ...(saved.couriers?.[k] || {}) };
+    const c = { ...DEFAULT_SETTINGS.couriers[k], ...(saved.couriers?.[k] || {}) };
+    // Empty URL / status field = use our built-in default for that courier
+    for (const f of ['trackUrl', 'statusPath']) if (!c[f]) c[f] = DEFAULT_SETTINGS.couriers[k][f];
+    s.couriers[k] = c;
   }
   return s;
 }
