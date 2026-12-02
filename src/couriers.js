@@ -72,17 +72,24 @@ function statusFromHtml(html) {
   return best ? best.s.replace(/\b\w/g, (c) => c.toUpperCase()) : undefined;
 }
 
+// "Return – Reached at Origin" -> "return - reached at origin"
+const norm = (status) => String(status || '').toLowerCase().replace(/[\u2010-\u2015]/g, '-').replace(/\s+/g, ' ').trim();
+
+// Final return statuses of PostEx / M&P (parcel is back with the shipper or at origin)
+const BUILTIN_RETURN = /\breturned\b|return(ed)? to (shipper|vendor|origin|seller|sender)|return ?- ?reached at origin|\brto\b/;
+// Return still on the way: not final yet
+const RETURN_IN_PROGRESS = /return ?- ?in transit|return in process|return request|out for return/;
+
 export function isReturnStatus(status) {
-  const s = String(status || '').toLowerCase();
-  if (!s) return false;
-  // "return request" / "return in process" bhi pakra jaye ga; agar sirf final chahiye to RETURN_KEYWORDS badlein
-  return config.returnKeywords.some((k) => s.includes(k));
+  const s = norm(status);
+  if (!s || RETURN_IN_PROGRESS.test(s)) return false;
+  return BUILTIN_RETURN.test(s) || config.returnKeywords.some((k) => s.includes(k));
 }
 
 export function isDeliveredStatus(status) {
-  const s = String(status || '').toLowerCase();
+  const s = norm(status);
   if (!s || isReturnStatus(s)) return false;
-  if (/undeliver|not delivered|out for delivery|delivery attempt|attempted/.test(s)) return false;
+  if (/undeliver|not delivered|fail|unsuccess|out for delivery|out-for-delivery|delivery attempt|attempted|re-attempt/.test(s)) return false;
   return /\bdelivered\b/.test(s);
 }
 
