@@ -173,7 +173,7 @@
     <div class="card" id="stuckCard">
       <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
         <div class="row" style="gap:10px"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></span><h2>Stuck parcels <span class="chip" id="stuckCount" style="margin-left:4px">0</span></h2></div>
-        <div class="row"><label>Older than <input id="stuckDays" type="number" min="1" value="7" style="width:70px" /> days</label><button id="stuckCsv" class="secondary" type="button">Download list</button></div>
+        <div class="row"><label>Order date <input id="stFromD" type="date" /></label><label>to <input id="stToD" type="date" /></label><label>Older than <input id="stuckDays" type="number" min="1" value="7" style="width:70px" /> days</label><button id="stuckCsv" class="secondary" type="button">Download list</button></div>
       </div>
       <p class="desc">Parcels still in transit (not delivered or returned) for more than this many days since the order was placed. Ask the courier about these.</p>
       <div class="scroll" style="max-height:440px;overflow:auto"><table><thead><tr><th>Order</th><th>Order date</th><th>Days</th><th>Tracking</th><th>Courier</th><th>Current status</th></tr></thead><tbody id="stuckBody"></tbody></table></div>
@@ -181,7 +181,8 @@
     <div class="card">
       <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
         <div class="row" style="gap:10px"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 3h15v13H1z"/><path d="M16 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></span><h2>Courier status of all orders</h2></div>
-        <input id="filter" class="search" placeholder="Search order, tracking, status" />
+        <div class="row"><label>Order date <input id="ordFrom" type="date" /></label><label>to <input id="ordTo" type="date" /></label><button id="ordClear" class="secondary" type="button">All dates</button>
+        <input id="filter" class="search" placeholder="Search order, tracking, status" /></div>
       </div>
       <div class="row" id="counts" style="margin-top:12px;gap:8px"></div>
       <div class="scroll"><table><thead><tr><th>Order</th><th>Order date</th><th>Tracking</th><th>Courier</th><th>Status</th><th>Shopify</th><th>Last check</th></tr></thead><tbody id="orders"></tbody></table></div>
@@ -266,10 +267,12 @@ function parseCsv(text) {
   return rows.filter(r => r.some(c => c.trim())).map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] || '').trim()])));
 }
 let STUCK = [];
+// Order date filter (YYYY-MM-DD from the date boxes; empty = no limit)
+const inDates = (o, f, t) => { const d = String(o.createdAt || '').slice(0, 10); return (!f.value || d >= f.value) && (!t.value || d <= t.value); };
 function renderStuck() {
   const days = Math.max(1, Number(stuckDays.value) || 7);
   const now = Date.now();
-  STUCK = ORDERS.filter(o => o.status && !o.isReturn && !o.isDelivered && !/^delivered/i.test(o.status) && o.createdAt)
+  STUCK = ORDERS.filter(o => inDates(o, stFromD, stToD) && o.status && !o.isReturn && !o.isDelivered && !/^delivered/i.test(o.status) && o.createdAt)
     .map(o => ({ ...o, age: Math.floor((now - new Date(o.createdAt).getTime()) / 86400000) }))
     .filter(o => o.age > days).sort((a, b) => b.age - a.age);
   stuckCount.textContent = STUCK.length;
@@ -279,13 +282,14 @@ function renderStuck() {
 }
 function renderOrders() {
   const groups = {};
-  const keyOf = o => o.status || (o.error && /No automatic tracking/.test(o.error) ? 'Use report upload' : o.error ? 'Error' : 'Unknown');
-  for (const o of ORDERS) { const k = keyOf(o); groups[k] = (groups[k] || 0) + 1; }
-  counts.innerHTML = `<span class="pill btn ${PICK === '' ? 'sel' : ''}" data-k="">All (${ORDERS.length})</span>` +
+  const keyOf = o => o.status || (o.error && /No automatic tracking/.test(o.error) ? 'Use report upload' : o.error && /is off\./.test(o.error) ? 'Courier off in Settings' : o.error ? 'Error' : 'Unknown');
+  const LIST = ORDERS.filter(o => inDates(o, ordFrom, ordTo));
+  for (const o of LIST) { const k = keyOf(o); groups[k] = (groups[k] || 0) + 1; }
+  counts.innerHTML = `<span class="pill btn ${PICK === '' ? 'sel' : ''}" data-k="">All (${LIST.length})</span>` +
     Object.entries(groups).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="pill btn ${PICK === k ? 'sel' : ''}" data-k="${esc(k)}">${esc(k)} (${n})</span>`).join('');
   counts.querySelectorAll('.btn').forEach(b => b.onclick = () => { PICK = b.dataset.k; renderOrders(); });
   const q = filter.value.trim().toLowerCase();
-  const rows = ORDERS.filter(o => (!PICK || keyOf(o) === PICK) && (!q || [o.order, o.tracking, o.status, o.courier].join(' ').toLowerCase().includes(q)));
+  const rows = LIST.filter(o => (!PICK || keyOf(o) === PICK) && (!q || [o.order, o.tracking, o.status, o.courier].join(' ').toLowerCase().includes(q)));
   orders.innerHTML = rows.slice(0, 500).map(o => `<tr><td>${esc(o.order)}</td><td>${esc(String(o.createdAt || '').slice(0, 10))}</td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td>
     <td class="${o.isReturn ? 'ret' : /^delivered/i.test(o.status) ? 'del' : ''}">${o.status ? `<span class="chip">${esc(o.status)}</span>` : esc((o.error && /No automatic tracking/.test(o.error) ? 'Use report upload' : o.error) || '-')}</td>
     <td>${esc(o.action ? (actionText[o.action] || o.action) : '-')}</td>
@@ -354,6 +358,9 @@ setForm.onsubmit = saveSettings;
 if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
   document.getElementById('app').hidden = false;
   filter.oninput = renderOrders;
+  ordFrom.onchange = ordTo.onchange = renderOrders;
+  ordClear.onclick = () => { ordFrom.value = ''; ordTo.value = ''; renderOrders(); };
+  stFromD.onchange = stToD.onchange = renderStuck;
   async function loadTotals() {
     const v = stRange.value;
     stCustom.hidden = v !== 'custom';
