@@ -184,7 +184,7 @@
         <input id="filter" class="search" placeholder="Search order, tracking, status" />
       </div>
       <div class="row" id="counts" style="margin-top:12px;gap:8px"></div>
-      <div class="scroll"><table><thead><tr><th>Order</th><th>Tracking</th><th>Courier</th><th>Status</th><th>Shopify</th><th>Last check</th></tr></thead><tbody id="orders"></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>Order</th><th>Order date</th><th>Tracking</th><th>Courier</th><th>Status</th><th>Shopify</th><th>Last check</th></tr></thead><tbody id="orders"></tbody></table></div>
     </div>
     <div class="card" id="repCard">
       <div class="card-h"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span><h2>Product report</h2></div>
@@ -286,10 +286,10 @@ function renderOrders() {
   counts.querySelectorAll('.btn').forEach(b => b.onclick = () => { PICK = b.dataset.k; renderOrders(); });
   const q = filter.value.trim().toLowerCase();
   const rows = ORDERS.filter(o => (!PICK || keyOf(o) === PICK) && (!q || [o.order, o.tracking, o.status, o.courier].join(' ').toLowerCase().includes(q)));
-  orders.innerHTML = rows.slice(0, 500).map(o => `<tr><td>${esc(o.order)}</td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td>
+  orders.innerHTML = rows.slice(0, 500).map(o => `<tr><td>${esc(o.order)}</td><td>${esc(String(o.createdAt || '').slice(0, 10))}</td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td>
     <td class="${o.isReturn ? 'ret' : /^delivered/i.test(o.status) ? 'del' : ''}">${o.status ? `<span class="chip">${esc(o.status)}</span>` : esc((o.error && /No automatic tracking/.test(o.error) ? 'Use report upload' : o.error) || '-')}</td>
     <td>${esc(o.action ? (actionText[o.action] || o.action) : '-')}</td>
-    <td>${new Date(o.checkedAt).toLocaleString()}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Click "Run check now" to load the status of every order</td></tr>';
+    <td>${new Date(o.checkedAt).toLocaleString()}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Click "Run check now" to load the status of every order</td></tr>';
 }
 
 async function load() {

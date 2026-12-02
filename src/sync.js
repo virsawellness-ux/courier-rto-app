@@ -1,5 +1,5 @@
 import { config } from './config.js';
-import { listCandidateOrders, markReturned, markDelivered, fixReturnedShipping } from './shopify.js';
+import { listCandidateOrders, markReturned, markDelivered, fixReturnedShipping, clearReportCache } from './shopify.js';
 import { trackAny, isReturnStatus, isDeliveredStatus } from './couriers.js';
 
 // Each store has its own status, log and order list (kept in memory)
@@ -71,6 +71,7 @@ async function guarded(fn) {
     log({ error: e.message });
   } finally {
     state.running = false;
+    if (summary.returned || summary.delivered) clearReportCache();
     state.lastRun = new Date().toISOString();
     state.lastSummary = summary;
   }

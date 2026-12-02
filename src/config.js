@@ -62,7 +62,7 @@ export const DEFAULT_SETTINGS = {
 
 export const COURIER_INFO = {
   postex: { name: 'PostEx', aliases: ['postex', 'post ex'] },
-  mnp: { name: 'M&P', aliases: ['m&p', 'mnp', 'm & p', 'muller', 'mulphilog'] },
+  mnp: { name: 'M&P', aliases: ['m&p', 'mnp', 'm & p', 'm-p', 'm.p', 'muller', 'phipps', 'mulphilog'] },
   dex: { name: 'DEX', aliases: ['dex', 'daraz'] },
 };
 

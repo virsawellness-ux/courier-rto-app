@@ -1,4 +1,5 @@
 import { config, current } from './config.js';
+import { courierFromNumber } from './couriers.js';
 
 // Each store's own access token (saved when the store installed the app)
 async function getToken() {
@@ -8,6 +9,17 @@ async function getToken() {
 }
 
 export async function gql(query, variables = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await gqlOnce(query, variables); }
+    catch (e) {
+      // Shopify rate limit: wait a little and try again
+      if (/THROTTLED/i.test(e.message) && attempt < 6) { await new Promise((r) => setTimeout(r, 1500 * (attempt + 1))); continue; }
+      throw e;
+    }
+  }
+}
+
+async function gqlOnce(query, variables) {
   const token = await getToken();
   const res = await fetch(`https://${config.shop}/admin/api/${config.apiVersion}/graphql.json`, {
     method: 'POST',
@@ -272,18 +284,35 @@ export async function fixReturnedShipping() {
  * grouped by product with total quantity.
  */
 // Friendly courier name from the fulfillment's tracking company (or an order tag)
-function courierName(company, tags = []) {
+function courierName(company, tags = [], number = '') {
   const match = (t) => {
     t = String(t || '').toLowerCase();
     if (/postex|post ex/.test(t)) return 'PostEx';
     if (/\bdex\b|daraz/.test(t)) return 'DEX';
-    if (/m&p|mnp|m & p|mulphilog/.test(t)) return 'M&P';
+    if (/m\s*[&\-.]?\s*p\b|mnp|mulphilog|muller|phipps/.test(t)) return 'M&P';
     return '';
   };
-  return match(company) || match(tags.join(' ')) || company || 'Other';
+  return match(company) || match(tags.join(' ')) || ({ mnp: 'M&P', postex: 'PostEx', dex: 'DEX' }[courierFromNumber(number)]) || company || 'Other';
 }
 
-export async function productReport(tag, from, to) {
+// Reports are cached for 10 minutes (and cleared after a check changes orders), so the boxes open fast
+export function productReport(tag, from, to) {
+  const cache = current().cache;
+  cache.reports ||= new Map();
+  const key = `${tag}|${from}|${to}`;
+  const hit = cache.reports.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.promise;
+  const promise = buildProductReport(tag, from, to);
+  cache.reports.set(key, { at: Date.now(), promise });
+  promise.catch(() => cache.reports.delete(key));
+  return promise;
+}
+
+export function clearReportCache() {
+  current().cache.reports?.clear();
+}
+
+async function buildProductReport(tag, from, to) {
   // Delivered report: tagged "Courier Delivered" OR Shopify delivery status "Delivered" (e.g. set by the courier's own app)
   const deliveredMode = tag === config.deliveredTag;
   const parts = deliveredMode
@@ -300,7 +329,7 @@ export async function productReport(tag, from, to) {
     const d = await gql(
       `query($q:String!,$after:String){ orders(first:50, after:$after, query:$q, sortKey:CREATED_AT, reverse:true){
         pageInfo{ hasNextPage endCursor }
-        nodes{ name createdAt tags fulfillments(first:5){ displayStatus trackingInfo(first:3){ number company } } lineItems(first:50){ nodes{ title variantTitle sku quantity } } } } }`,
+        nodes{ name createdAt tags fulfillments(first:2){ displayStatus trackingInfo(first:1){ number company } } lineItems(first:25){ nodes{ title variantTitle sku quantity } } } } }`,
       { q, after }
     );
     for (const o of d.orders.nodes) {
@@ -308,7 +337,7 @@ export async function productReport(tag, from, to) {
       if (deliveredMode && !inRange(o.name)) continue;
       const items = o.lineItems.nodes.map((li) => ({ product: li.variantTitle && li.variantTitle !== 'Default Title' ? `${li.title} - ${li.variantTitle}` : li.title, sku: li.sku || '', qty: li.quantity }));
       const ti = o.fulfillments.flatMap((f) => f.trackingInfo || []).find((t) => t.number || t.company) || {};
-      orders.push({ order: o.name, date: o.createdAt.slice(0, 10), items, courier: courierName(ti.company, o.tags), tracking: ti.number || '' });
+      orders.push({ order: o.name, date: o.createdAt.slice(0, 10), items, courier: courierName(ti.company, o.tags, ti.number), tracking: ti.number || '' });
       for (const it of items) {
         const k = it.product + '|' + it.sku;
         const p = products.get(k) || { product: it.product, sku: it.sku, qty: 0, orders: 0 };
