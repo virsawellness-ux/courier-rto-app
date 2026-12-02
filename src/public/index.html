@@ -113,6 +113,7 @@
     <div class="card" id="setupCard" hidden style="border-color:var(--warn);background:var(--warn-soft)">
       <b>Welcome!</b> To start, open <a href="/settings" id="setupLink">Settings</a>, turn on your courier and enter its API key. The app starts in <b>Test mode</b> (no changes in Shopify) until you switch it off.
     </div>
+    <div class="card" id="testCard" hidden style="border-color:var(--warn);background:var(--warn-soft)"></div>
     <div class="card" id="setCard" hidden>
       <div class="card-h"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><h2>Settings</h2></div>
       <form id="setForm">
@@ -239,6 +240,12 @@
 <script>
 const SESSION = '__SESSION__';
 const PAGE = '__PAGE__';
+// Inside Shopify admin keep shop/host in the URL when following our own links (e.g. "Settings")
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a[href^="/"]');
+  if (!a || a.closest('ui-nav-menu')) return;
+  e.preventDefault(); location.href = a.getAttribute('href') + location.search;
+});
 const api = (p, o = {}) => fetch(p, { ...o, headers: { 'x-session': SESSION, 'Content-Type': 'application/json' } }).then(r => r.json());
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 const actionText = { 'dry-run-shipping':'Test mode: shipping would be refunded', 'shipping-returned':'Shipping refunded (removed from sales)', 'dry-run':'Test mode: no changes made', 'dry-run-delivered':'Test mode: would add Delivered tag (no changes made)', 'delivered-delivered-paid':'Marked delivered + paid', 'delivered-delivered':'Marked delivered', 'delivered-paid':'Marked paid', 'delivered-tag':'Delivered tag added', refunded:'Refunded + restocked', 'items-returned':'Items returned + restocked (COD)', cancelled:'Order cancelled + restocked', 'tag-only':'Tag added only', 'already-tagged':'Already tagged' };
@@ -297,6 +304,8 @@ async function load() {
   b.push(s.shop ? `<span class="pill on">Store: ${esc(s.shop.name)}</span>` : `<span class="pill err">Shopify not connected: ${esc(s.shopError)}</span>`);
   b.push(s.dryRun ? '<span class="pill warn">TEST MODE</span>' : '<span class="pill on">LIVE</span>');
   setupCard.hidden = PAGE === 'settings' || s.couriers.some(c => c.enabled);
+  testCard.hidden = PAGE !== 'home' || !s.dryRun || !s.lastRun;
+  if (!testCard.hidden) testCard.innerHTML = `<b>Test mode is ON:</b> the last check found <b>${nRet}</b> returned and <b>${ORDERS.filter(o => o.isDelivered).length}</b> delivered parcels, but nothing was changed in Shopify, so the Delivered / Returned boxes (which count Shopify tags) do not include them yet. When these look right, open <a href="/settings">Settings</a>, untick <b>Test mode</b> and Save. The next check will update Shopify.`;
   for (const c of s.couriers) b.push(`<span class="pill ${c.enabled && c.configured ? 'on' : 'off'}">${esc(c.name)}: ${c.enabled && c.configured ? 'ON' : 'OFF'}</span>`);
   b.push(`<span class="pill">Every ${s.everyMinutes} min, ${s.startOrder ? 'orders from #' + s.startOrder + ' onwards' : 'last ' + s.lookbackDays + ' days'}</span>`);
   badges.innerHTML = b.join('');
