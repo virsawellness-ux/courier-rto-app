@@ -178,16 +178,16 @@
         <div class="row"><label>Order date <input id="stFromD" type="date" /></label><label>to <input id="stToD" type="date" /></label><label>Older than <input id="stuckDays" type="number" min="1" value="7" style="width:70px" /> days</label><button id="stuckCsv" class="secondary" type="button">Download list</button></div>
       </div>
       <p class="desc">Parcels still in transit (not delivered or returned) for more than this many days since the order was placed. Ask the courier about these.</p>
-      <div class="scroll" style="max-height:440px;overflow:auto"><table><thead><tr><th>Order</th><th>Order date</th><th>Days</th><th>Tracking</th><th>Courier</th><th>Current status</th></tr></thead><tbody id="stuckBody"></tbody></table></div>
+      <div class="scroll" style="max-height:440px;overflow:auto"><table><thead><tr><th>Order</th><th>Order date</th><th>Booking date</th><th>Days</th><th>Tracking</th><th>Courier</th><th>Current status</th></tr></thead><tbody id="stuckBody"></tbody></table></div>
     </div>
     <div class="card">
       <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
         <div class="row" style="gap:10px"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 3h15v13H1z"/><path d="M16 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></span><h2>Courier status of all orders</h2></div>
-        <div class="row"><label>Order date <input id="ordFrom" type="date" /></label><label>to <input id="ordTo" type="date" /></label><button id="ordClear" class="secondary" type="button">All dates</button>
+        <div class="row"><label>Order date <input id="ordFrom" type="date" /></label><label>to <input id="ordTo" type="date" /></label><button id="ordClear" class="secondary" type="button">All dates</button><button id="ordCsv" class="secondary" type="button">Download list</button>
         <input id="filter" class="search" placeholder="Search order, tracking, status" /></div>
       </div>
       <div class="row" id="counts" style="margin-top:12px;gap:8px"></div>
-      <div class="scroll"><table><thead><tr><th>Order</th><th>Order date</th><th>Tracking</th><th>Courier</th><th>Status</th><th>Shopify</th><th>Last check</th></tr></thead><tbody id="orders"></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>Order</th><th>Order date</th><th>Booking date</th><th>Tracking</th><th>Courier</th><th>Status</th><th>Shopify</th><th>Last check</th></tr></thead><tbody id="orders"></tbody></table></div>
     </div>
     <div class="card" id="repCard">
       <div class="card-h"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span><h2>Product report</h2></div>
@@ -251,9 +251,9 @@ document.addEventListener('click', e => {
 });
 const api = (p, o = {}) => fetch(p, { ...o, headers: { 'x-session': SESSION, 'Content-Type': 'application/json' } }).then(r => r.json());
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
-const actionText = { 'dry-run-shipping':'Test mode: shipping would be refunded', 'shipping-returned':'Shipping refunded (removed from sales)', 'dry-run':'Test mode: no changes made', 'dry-run-delivered':'Test mode: would add Delivered tag (no changes made)', 'delivered-delivered-paid':'Marked delivered + paid', 'delivered-delivered':'Marked delivered', 'delivered-paid':'Marked paid', 'delivered-tag':'Delivered tag added', refunded:'Refunded + restocked', 'items-returned':'Items returned + restocked (COD)', cancelled:'Order cancelled + restocked', 'tag-only':'Tag added only', 'already-tagged':'Already tagged', 'skipped-before-start':'Skipped: before start order' };
+const actionText = { 'dry-run-shipping':'Test mode: shipping would be refunded', 'shipping-returned':'Shipping refunded (removed from sales)', 'dry-run':'Test mode: no changes made', 'dry-run-delivered':'Test mode: would add Delivered tag (no changes made)', 'delivered-delivered-paid':'Marked delivered + paid', 'delivered-delivered':'Marked delivered', 'delivered-paid':'Marked paid', 'delivered-tag':'Delivered tag added', refunded:'Refunded + restocked', 'items-returned':'Items returned + restocked (COD)', cancelled:'Order cancelled + restocked', 'tag-only':'Tag added only', 'already-tagged':'Already tagged', 'skipped-before-start':'Skipped: before start order', 'tag-only-refund-failed':'Tag added, refund failed (order NOT cancelled)' };
 
-let ORDERS = [], PICK = '';
+let ORDERS = [], PICK = '', ROWS = [];
 function parseCsv(text) {
   const rows = []; let row = [], cell = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -279,8 +279,8 @@ function renderStuck() {
     .filter(o => o.age > days).sort((a, b) => b.age - a.age);
   stuckCount.textContent = STUCK.length;
   stuckCount.className = 'chip' + (STUCK.length ? ' ret' : '');
-  stuckBody.innerHTML = STUCK.slice(0, 500).map(o => `<tr><td>${esc(o.order)}</td><td>${esc(String(o.createdAt).slice(0, 10))}</td><td><b>${o.age}</b></td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td><td><span class="chip">${esc(o.status)}</span></td></tr>`).join('')
-    || `<tr><td colspan="6" class="muted">No parcels stuck for more than ${days} days</td></tr>`;
+  stuckBody.innerHTML = STUCK.slice(0, 500).map(o => `<tr><td>${esc(o.order)}</td><td>${esc(String(o.createdAt).slice(0, 10))}</td><td>${esc(String(o.bookedAt || '').slice(0, 10)) || '-'}</td><td><b>${o.age}</b></td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td><td><span class="chip">${esc(o.status)}</span></td></tr>`).join('')
+    || `<tr><td colspan="7" class="muted">No parcels stuck for more than ${days} days</td></tr>`;
 }
 function renderOrders() {
   const groups = {};
@@ -291,11 +291,12 @@ function renderOrders() {
     Object.entries(groups).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="pill btn ${PICK === k ? 'sel' : ''}" data-k="${esc(k)}">${esc(k)} (${n})</span>`).join('');
   counts.querySelectorAll('.btn').forEach(b => b.onclick = () => { PICK = b.dataset.k; renderOrders(); });
   const q = filter.value.trim().toLowerCase();
-  const rows = LIST.filter(o => (!PICK || keyOf(o) === PICK) && (!q || [o.order, o.tracking, o.status, o.courier].join(' ').toLowerCase().includes(q)));
-  orders.innerHTML = rows.slice(0, 500).map(o => `<tr><td>${esc(o.order)}</td><td>${esc(String(o.createdAt || '').slice(0, 10))}</td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td>
+  ROWS = LIST.filter(o => (!PICK || keyOf(o) === PICK) && (!q || [o.order, o.tracking, o.status, o.courier].join(' ').toLowerCase().includes(q)));
+  const rows = ROWS;
+  orders.innerHTML = rows.slice(0, 500).map(o => `<tr><td>${esc(o.order)}</td><td>${esc(String(o.createdAt || '').slice(0, 10))}</td><td>${esc(String(o.bookedAt || '').slice(0, 10)) || '-'}</td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td>
     <td class="${o.isReturn ? 'ret' : /^delivered/i.test(o.status) ? 'del' : ''}">${o.status ? `<span class="chip">${esc(o.status)}</span>` : esc((o.error && /No automatic tracking/.test(o.error) ? 'Use report upload' : o.error) || '-')}</td>
     <td>${esc(o.action ? (actionText[o.action] || o.action) : '-')}</td>
-    <td>${new Date(o.checkedAt).toLocaleString()}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Click "Run check now" to load the status of every order</td></tr>';
+    <td>${new Date(o.checkedAt).toLocaleString()}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Click "Run check now" to load the status of every order</td></tr>';
 }
 
 async function load() {
@@ -376,6 +377,12 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
   document.getElementById('app').hidden = false;
   filter.oninput = renderOrders;
   ordFrom.onchange = ordTo.onchange = renderOrders;
+  ordCsv.onclick = () => {
+    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const lines = [['Order', 'Order date', 'Booking date', 'Tracking', 'Courier', 'Status', 'Shopify'].map(q).join(',')]
+      .concat(ROWS.map(o => [o.order, String(o.createdAt || '').slice(0, 10), String(o.bookedAt || '').slice(0, 10), o.tracking, o.courier, o.status || o.error, o.action ? (actionText[o.action] || o.action) : ''].map(q).join(',')));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'courier-status.csv'; a.click();
+  };
   ordClear.onclick = () => { ordFrom.value = ''; ordTo.value = ''; renderOrders(); };
   stFromD.onchange = stToD.onchange = renderStuck;
   async function loadTotals() {
@@ -427,8 +434,8 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
   stuckDays.oninput = renderStuck;
   stuckCsv.onclick = () => {
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const lines = [['Order', 'Order date', 'Days', 'Tracking', 'Courier', 'Status'].map(q).join(',')]
-      .concat(STUCK.map(o => [o.order, String(o.createdAt).slice(0, 10), o.age, o.tracking, o.courier, o.status].map(q).join(',')));
+    const lines = [['Order', 'Order date', 'Booking date', 'Days', 'Tracking', 'Courier', 'Status'].map(q).join(',')]
+      .concat(STUCK.map(o => [o.order, String(o.createdAt).slice(0, 10), String(o.bookedAt || '').slice(0, 10), o.age, o.tracking, o.courier, o.status].map(q).join(',')));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
     a.download = `stuck-parcels-${new Date().toISOString().slice(0, 10)}.csv`; a.click();

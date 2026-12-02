@@ -130,7 +130,7 @@ export async function listCandidateOrders() {
       `query($q:String!,$after:String){ orders(first:100, after:$after, query:$q, sortKey:CREATED_AT, reverse:true){
         pageInfo{ hasNextPage endCursor }
         nodes{ id name createdAt displayFinancialStatus
-          fulfillments(first:10){ id displayStatus trackingInfo(first:5){ number company } }
+          fulfillments(first:10){ id createdAt displayStatus trackingInfo(first:5){ number company } }
         } } }`,
       { q, after }
     );
@@ -227,18 +227,14 @@ export async function markReturned(orderId, info) {
       if (r.refundCreate.userErrors.length) throw new Error(r.refundCreate.userErrors.map((e) => e.message).join(', '));
       action = isPaid ? 'refunded' : 'items-returned';
     } catch (refundErr) {
-      const c = await gql(
-        `mutation($id:ID!,$note:String){ orderCancel(orderId:$id, reason:OTHER, restock:true, notifyCustomer:false, staffNote:$note){
-            orderCancelUserErrors{ message } } }`,
-        { id: orderId, note }
-      );
-      const errs = c.orderCancel.orderCancelUserErrors;
-      if (errs.length) throw new Error(`Refund failed: ${refundErr.message} | Cancel failed: ${errs.map((e) => e.message).join(', ')}`);
-      action = 'cancelled';
+      // Never cancel the order (that voids the payment). Just tag it and show the reason.
+      action = 'tag-only-refund-failed';
+      console.warn('Refund failed', o.name, refundErr.message);
+      info.refundError = refundErr.message;
     }
   }
   await addTag(orderId);
-  return { action };
+  return info.refundError ? { action, error: 'Refund failed (order not cancelled): ' + info.refundError } : { action };
 }
 
 /**

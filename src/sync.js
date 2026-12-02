@@ -15,7 +15,7 @@ function remember(o, t, r, action) {
   const state = getState();
   const prev = state.orders.get(o.id) || {};
   state.orders.set(o.id, {
-    order: o.name, createdAt: o.createdAt, tracking: t.number,
+    order: o.name, createdAt: o.createdAt, bookedAt: t.fulfillment?.createdAt || prev.bookedAt || '', tracking: t.number,
     courier: r.courier || t.company || '', status: r.status || '', error: r.error && !r.status ? r.error : '',
     isReturn: isReturnStatus(r.status), isDelivered: isDeliveredStatus(r.status), action: action ?? prev.action ?? '',
     checkedAt: new Date().toISOString(),
