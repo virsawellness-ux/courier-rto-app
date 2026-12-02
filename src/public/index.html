@@ -127,6 +127,8 @@
           <label>Check orders from the last <input id="sDays" type="number" min="1" max="180" style="width:80px" /> days</label>
           <label>Only from order number <input id="sStart" placeholder="e.g. 1001 (empty = all)" style="width:190px" /></label>
         </div>
+        <div class="row" style="margin-top:8px"><button type="button" class="secondary" id="bsBtn">Show tagged orders before this number</button><span class="muted" id="bsMsg"></span></div>
+        <div class="scroll" id="bsBox" hidden style="max-height:360px;overflow:auto;margin-top:8px"><table><thead><tr><th>Order</th><th>Order date</th><th>Tag</th><th>Refund note by app</th><th>Payment</th></tr></thead><tbody id="bsBody"></tbody></table></div>
         <h3 class="sh">What to do in Shopify</h3>
         <p class="desc">Returned: items are returned and restocked, shipping is refunded (so it is removed from sales), and the tag below is added.</p>
         <div class="row">
@@ -249,7 +251,7 @@ document.addEventListener('click', e => {
 });
 const api = (p, o = {}) => fetch(p, { ...o, headers: { 'x-session': SESSION, 'Content-Type': 'application/json' } }).then(r => r.json());
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
-const actionText = { 'dry-run-shipping':'Test mode: shipping would be refunded', 'shipping-returned':'Shipping refunded (removed from sales)', 'dry-run':'Test mode: no changes made', 'dry-run-delivered':'Test mode: would add Delivered tag (no changes made)', 'delivered-delivered-paid':'Marked delivered + paid', 'delivered-delivered':'Marked delivered', 'delivered-paid':'Marked paid', 'delivered-tag':'Delivered tag added', refunded:'Refunded + restocked', 'items-returned':'Items returned + restocked (COD)', cancelled:'Order cancelled + restocked', 'tag-only':'Tag added only', 'already-tagged':'Already tagged' };
+const actionText = { 'dry-run-shipping':'Test mode: shipping would be refunded', 'shipping-returned':'Shipping refunded (removed from sales)', 'dry-run':'Test mode: no changes made', 'dry-run-delivered':'Test mode: would add Delivered tag (no changes made)', 'delivered-delivered-paid':'Marked delivered + paid', 'delivered-delivered':'Marked delivered', 'delivered-paid':'Marked paid', 'delivered-tag':'Delivered tag added', refunded:'Refunded + restocked', 'items-returned':'Items returned + restocked (COD)', cancelled:'Order cancelled + restocked', 'tag-only':'Tag added only', 'already-tagged':'Already tagged', 'skipped-before-start':'Skipped: before start order' };
 
 let ORDERS = [], PICK = '';
 function parseCsv(text) {
@@ -355,6 +357,21 @@ async function saveSettings(e) {
   if (!r.error) loadSettings();
 }
 setForm.onsubmit = saveSettings;
+let BS = [];
+bsBtn.onclick = async () => {
+  bsMsg.textContent = 'Searching Shopify...'; bsBtn.disabled = true;
+  const r = await api('/api/before-start'); bsBtn.disabled = false;
+  if (r.error) { bsMsg.textContent = 'Error: ' + r.error; return; }
+  BS = r.orders || [];
+  bsMsg.innerHTML = `${BS.length} order(s) before #${r.startOrder} have the Returned/Delivered tag.` + (BS.length ? ' <a href="#" id="bsCsv">Download list</a>' : '');
+  bsBox.hidden = !BS.length;
+  bsBody.innerHTML = BS.map(o => `<tr><td>${esc(o.order)}</td><td>${esc(o.date)}</td><td>${esc(o.tag)}</td><td>${o.byApp ? 'Yes' : '-'}</td><td>${esc(o.payment)}${o.cancelled ? ' · cancelled' : ''}</td></tr>`).join('');
+  const c = document.getElementById('bsCsv');
+  if (c) c.onclick = e => { e.preventDefault(); e.stopPropagation();
+    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const lines = [['Order', 'Order date', 'Tag', 'Refund note by app', 'Payment', 'Cancelled'].map(q).join(',')].concat(BS.map(o => [o.order, o.date, o.tag, o.byApp ? 'Yes' : '', o.payment, o.cancelled ? 'Yes' : ''].map(q).join(',')));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'orders-before-start.csv'; a.click(); };
+};
 if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
   document.getElementById('app').hidden = false;
   filter.oninput = renderOrders;

@@ -37,7 +37,8 @@ export async function shopName() {
   return d.shop;
 }
 
-export const orderNumber = (name) => Number(String(name || '').replace(/\D/g, '') || 0);
+// "VP-275478" -> 275478. Only the first group of digits counts (a suffix like "-2" must not change the number)
+export const orderNumber = (name) => Number((String(name || '').match(/\d+/) || ['0'])[0]);
 export const inRange = (name) => !config.startOrder || orderNumber(name) >= config.startOrder;
 
 // Start date: the START_ORDER's date (so it is always included), else LOOKBACK_DAYS
@@ -63,6 +64,31 @@ async function sinceDate() {
 }
 
 const candidateQuery = (since) => `created_at:>=${since} AND fulfillment_status:shipped AND -tag:'${config.returnTag}' AND -tag:'${config.deliveredTag}' AND -status:cancelled`;
+
+// Orders BEFORE the start order that carry our Returned / Delivered tag (to check or undo by hand)
+export async function ordersBeforeStart() {
+  if (!config.startOrder) return { startOrder: 0, orders: [] };
+  const q = `tag:'${config.returnTag}' OR tag:'${config.deliveredTag}'`;
+  const out = [];
+  let after = null;
+  do {
+    const d = await gql(
+      `query($q:String!,$after:String){ orders(first:100, after:$after, query:$q, sortKey:CREATED_AT, reverse:true){
+        pageInfo{ hasNextPage endCursor } nodes{ name createdAt tags note displayFinancialStatus cancelledAt } } }`,
+      { q, after }
+    );
+    for (const o of d.orders.nodes) {
+      if (inRange(o.name)) continue;
+      out.push({
+        order: o.name, date: o.createdAt.slice(0, 10),
+        tag: o.tags.includes(config.returnTag) ? config.returnTag : config.deliveredTag,
+        byApp: /Courier return:/.test(o.note || ''), payment: o.displayFinancialStatus, cancelled: Boolean(o.cancelledAt),
+      });
+    }
+    after = d.orders.pageInfo.hasNextPage ? d.orders.pageInfo.endCursor : null;
+  } while (after && out.length < 5000);
+  return { startOrder: config.startOrder, orders: out };
+}
 
 // "Why is this order not checked?" (read only)
 export async function orderCheck(name) {
@@ -168,6 +194,8 @@ async function addTag(id, note, tag = config.returnTag) {
 export async function markReturned(orderId, info) {
   const o = await orderDetails(orderId);
   if (!o) throw new Error('Order not found');
+  // Safety: never touch orders before the start order
+  if (!inRange(o.name)) return { action: 'skipped-before-start' };
   if (o.tags.includes(config.returnTag)) return { action: 'already-tagged' };
   const locationId = await restockLocation(orderId);
   const items = o.lineItems.nodes
@@ -220,6 +248,7 @@ export async function markReturned(orderId, info) {
  * 3) "Courier Delivered" tag lagao
  */
 export async function markDelivered(order, fulfillment, info) {
+  if (!inRange(order.name)) return { action: 'skipped-before-start' };
   const steps = [];
   const pending = ['PENDING', 'AUTHORIZED', 'PARTIALLY_PAID'].includes(order.displayFinancialStatus);
   const needDelivered = config.markFulfillmentDelivered && fulfillment?.id && fulfillment.displayStatus !== 'DELIVERED';
@@ -334,7 +363,7 @@ async function buildProductReport(tag, from, to) {
     );
     for (const o of d.orders.nodes) {
       if (deliveredMode && !o.tags.includes(config.deliveredTag) && !o.fulfillments.some((f) => f.displayStatus === 'DELIVERED')) continue;
-      if (deliveredMode && !inRange(o.name)) continue;
+      if (!inRange(o.name)) continue;
       const items = o.lineItems.nodes.map((li) => ({ product: li.variantTitle && li.variantTitle !== 'Default Title' ? `${li.title} - ${li.variantTitle}` : li.title, sku: li.sku || '', qty: li.quantity }));
       const ti = o.fulfillments.flatMap((f) => f.trackingInfo || []).find((t) => t.number || t.company) || {};
       orders.push({ order: o.name, date: o.createdAt.slice(0, 10), items, courier: courierName(ti.company, o.tags, ti.number), tracking: ti.number || '' });
