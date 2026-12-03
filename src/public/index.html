@@ -96,6 +96,7 @@
   <a href="/" rel="home">Dashboard</a>
   <a href="/delivered">Delivered Products</a>
   <a href="/returned">Returned Products</a>
+  <a href="/reviews">Reviews</a>
   <a href="/settings">Settings</a>
 </ui-nav-menu>
 <main>
@@ -228,6 +229,136 @@
       <p class="desc">What the app changed in Shopify (latest first).</p>
       <div class="scroll"><table><thead><tr><th>Time</th><th>Order</th><th>Courier</th><th>Status</th><th>Result</th></tr></thead><tbody id="log"></tbody></table></div>
     </div>
+    <div class="card" id="revCard" hidden>
+      <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
+        <div class="row" style="gap:10px"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg></span><h2>Product reviews</h2></div>
+        <div class="row"><input id="revSearch" class="search" placeholder="Search product, name, review" /></div>
+      </div>
+      <p class="desc">Reviews customers write on your product pages. Published reviews show on the store; pending ones wait for you.</p>
+      <div class="row" id="revTabs" style="gap:8px"></div>
+      <label class="chk" style="margin-top:12px"><input type="checkbox" id="revAuto" /> <span>Publish new reviews automatically (otherwise they wait here for your approval)</span></label>
+      <div id="revMsg" class="err"></div>
+      <div class="scroll" style="max-height:600px;overflow:auto"><table><thead><tr><th>Date</th><th>Product</th><th>Rating</th><th>Name</th><th>Review</th><th>Status</th><th></th></tr></thead><tbody id="revBody"></tbody></table></div>
+    </div>
+    <details class="card" id="revSetup" hidden>
+      <summary class="card-h"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg></span><h2>Show reviews on your store (one-time setup)</h2><svg class="chev" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <ol style="margin:0;padding-left:20px;line-height:1.8">
+        <li>Shopify admin: <b>Online Store &gt; Themes &gt; Customize</b>.</li>
+        <li>At the top, switch the page to <b>Products &gt; Default product</b>.</li>
+        <li>On the left, under the product section click <b>Add section</b> (below the product) and choose <b>Custom Liquid</b>.</li>
+        <li>Click <b>Copy</b> under box 1 below and paste it into the Custom Liquid box. Click <b>Save</b>.</li>
+        <li>Optional: stars under the product title. Inside the product information section click <b>Add block &gt; Custom Liquid</b>, drag it under the title, paste box 2, Save.</li>
+      </ol>
+      <p class="muted" style="margin:8px 0 4px">To remove reviews from the store later, just delete that Custom Liquid section. Nothing else in your theme is changed.</p>
+      <h3 class="sh">1. Reviews section (product page)</h3>
+      <textarea id="snipMain" readonly rows="6" style="width:100%;font:12px/1.4 monospace;border:1px solid var(--line);border-radius:10px;padding:10px">{%- assign rv = product.metafields.store_reviews.data.value -%}
+&lt;div id="sr-reviews" class="sr">
+&lt;style>
+.sr{max-width:900px;margin:32px auto;padding:0 4px;font:inherit;color:inherit}
+.sr-h{margin:0 0 8px;font-size:1.6em}
+.sr-stars{display:inline-block;letter-spacing:2px;font-size:18px;line-height:1;background:linear-gradient(90deg,#f5a623 var(--p),#d4d4d4 var(--p));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sr-stars:before{content:"\2605\2605\2605\2605\2605"}
+.sr-sum{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.sr-sum .sr-stars{font-size:24px}
+.sr-btn{font:inherit;cursor:pointer;padding:10px 22px;border:1px solid currentColor;background:transparent;color:inherit;border-radius:4px}
+.sr-btn:hover{opacity:.75}
+.sr-form{margin:16px 0;padding:16px;border:1px solid rgba(128,128,128,.3);border-radius:8px;display:grid;gap:10px;max-width:560px}
+.sr-form[hidden]{display:none}
+.sr-form input,.sr-form textarea{font:inherit;width:100%;box-sizing:border-box;padding:10px;border:1px solid rgba(128,128,128,.45);border-radius:4px;background:transparent;color:inherit}
+.sr-rate{display:inline-flex;flex-direction:row-reverse;justify-content:flex-end}
+.sr-rate input{position:absolute;opacity:0;width:1px;height:1px}
+.sr-rate label{font-size:30px;line-height:1;color:#d4d4d4;cursor:pointer;padding:0 2px}
+.sr-rate input:checked~label,.sr-rate label:hover,.sr-rate label:hover~label{color:#f5a623}
+.sr-hp{position:absolute;left:-9999px}
+.sr-msg{min-height:1em;opacity:.8}
+.sr-list{margin-top:18px}
+.sr-item{padding:16px 0;border-top:1px solid rgba(128,128,128,.25)}
+.sr-item p{margin:6px 0}
+.sr-meta{font-size:.85em;opacity:.7}
+.sr-list .sr-item:nth-child(n+6){display:none}
+.sr-all .sr-list .sr-item{display:block}
+.sr-all .sr-more{display:none}
+.sr-thanks{margin:0}
+&lt;/style>
+&lt;h2 class="sr-h">Customer Reviews&lt;/h2>
+{%- if rv and rv.count > 0 -%}
+&lt;div class="sr-sum">&lt;span class="sr-stars" style="--p:{{ rv.avg | times: 20 }}%">&lt;/span>&lt;b>{{ rv.avg }} out of 5&lt;/b>&lt;span>Based on {{ rv.count }} review{% if rv.count != 1 %}s{% endif %}&lt;/span>&lt;/div>
+{%- else -%}
+&lt;p>No reviews yet. Be the first to review this product.&lt;/p>
+{%- endif -%}
+&lt;button type="button" class="sr-btn sr-open">Write a review&lt;/button>
+&lt;form class="sr-form" hidden>
+&lt;div>&lt;div>Your rating&lt;/div>&lt;div class="sr-rate">
+&lt;input type="radio" name="rating" value="5" id="sr-r5">&lt;label for="sr-r5" title="5">&amp;#9733;&lt;/label>
+&lt;input type="radio" name="rating" value="4" id="sr-r4">&lt;label for="sr-r4" title="4">&amp;#9733;&lt;/label>
+&lt;input type="radio" name="rating" value="3" id="sr-r3">&lt;label for="sr-r3" title="3">&amp;#9733;&lt;/label>
+&lt;input type="radio" name="rating" value="2" id="sr-r2">&lt;label for="sr-r2" title="2">&amp;#9733;&lt;/label>
+&lt;input type="radio" name="rating" value="1" id="sr-r1">&lt;label for="sr-r1" title="1">&amp;#9733;&lt;/label>
+&lt;/div>&lt;/div>
+&lt;input name="name" maxlength="60" placeholder="Your name" required>
+&lt;input name="title" maxlength="120" placeholder="Review title (optional)">
+&lt;textarea name="body" rows="4" maxlength="2000" placeholder="Write your review" required>&lt;/textarea>
+&lt;input class="sr-hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+&lt;button type="submit" class="sr-btn">Submit review&lt;/button>
+&lt;div class="sr-msg">&lt;/div>
+&lt;/form>
+{%- if rv and rv.count > 0 -%}
+&lt;div class="sr-list">
+{%- for r in rv.reviews -%}
+&lt;div class="sr-item">
+&lt;span class="sr-stars" style="--p:{{ r.rating | times: 20 }}%">&lt;/span>
+{%- if r.title != blank %} &lt;b>{{ r.title | escape }}&lt;/b>{% endif %}
+&lt;p>{{ r.body | escape | newline_to_br }}&lt;/p>
+&lt;div class="sr-meta">{{ r.name | escape }} &amp;middot; {{ r.date | date: "%d %b %Y" }}&lt;/div>
+&lt;/div>
+{%- endfor -%}
+&lt;/div>
+{%- if rv.reviews.size > 5 -%}&lt;button type="button" class="sr-btn sr-more">Show more reviews&lt;/button>{%- endif -%}
+{%- endif -%}
+&lt;script>
+(function () {
+  var API = '__APP_URL__';
+  var root = document.getElementById('sr-reviews');
+  var f = root.querySelector('.sr-form'), msg = root.querySelector('.sr-msg');
+  root.querySelector('.sr-open').onclick = function () {
+    f.hidden = !f.hidden;
+    fetch(API + '/reviews/ping').catch(function () {});
+  };
+  var more = root.querySelector('.sr-more');
+  if (more) more.onclick = function () { root.classList.add('sr-all'); };
+  f.onsubmit = function (e) {
+    e.preventDefault();
+    var d = new FormData(f), btn = f.querySelector('button[type=submit]');
+    if (!d.get('rating')) { msg.textContent = 'Please choose a star rating.'; return; }
+    btn.disabled = true; msg.textContent = 'Sending...';
+    fetch(API + '/reviews/submit', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        shop: {{ shop.permanent_domain | json }}, productId: '{{ product.id }}',
+        productTitle: {{ product.title | json }}, productHandle: {{ product.handle | json }},
+        rating: d.get('rating'), name: d.get('name'), title: d.get('title'), body: d.get('body'), website: d.get('website')
+      })
+    }).then(function (r) { return r.json(); }).then(function (r) {
+      if (r.error) { msg.textContent = r.error; btn.disabled = false; return; }
+      f.innerHTML = '&lt;p class="sr-thanks">Thank you! Your review has been received' + (r.published ? ' and will appear on this page shortly.' : '. It will appear here once it is approved.') + '&lt;/p>';
+    }).catch(function () { msg.textContent = 'Could not send. Please try again.'; btn.disabled = false; });
+  };
+})();
+&lt;/script>
+&lt;/div>
+</textarea>
+      <div class="row" style="margin-top:6px"><button type="button" id="copyMain">Copy</button><span class="muted" id="copyMainMsg"></span></div>
+      <h3 class="sh">2. Stars under the title (optional)</h3>
+      <textarea id="snipStars" readonly rows="4" style="width:100%;font:12px/1.4 monospace;border:1px solid var(--line);border-radius:10px;padding:10px">{%- assign rv = product.metafields.store_reviews.data.value -%}
+{%- if rv and rv.count > 0 -%}
+&lt;a href="#sr-reviews" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:inherit;margin:4px 0">
+&lt;span style="letter-spacing:2px;font-size:18px;line-height:1;background:linear-gradient(90deg,#f5a623 {{ rv.avg | times: 20 }}%,#d4d4d4 {{ rv.avg | times: 20 }}%);-webkit-background-clip:text;background-clip:text;color:transparent">&amp;#9733;&amp;#9733;&amp;#9733;&amp;#9733;&amp;#9733;&lt;/span>
+&lt;span>{{ rv.avg }} ({{ rv.count }} review{% if rv.count != 1 %}s{% endif %})&lt;/span>
+&lt;/a>
+{%- endif -%}
+</textarea>
+      <div class="row" style="margin-top:6px"><button type="button" id="copyStars">Copy</button><span class="muted" id="copyStarsMsg"></span></div>
+    </details>
     <details class="card">
       <summary class="card-h"><span class="ico red"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><h2>Test a tracking number</h2><svg class="chev" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
       <form class="row" id="trackForm">
@@ -430,7 +561,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
   };
   stRange.onchange = loadTotals;
   stApply.onclick = loadTotals;
-  if (PAGE !== 'delivered' && PAGE !== 'returned') { loadTotals(); setInterval(loadTotals, 10 * 60 * 1000); }
+  if (PAGE !== 'delivered' && PAGE !== 'returned' && PAGE !== 'reviews') { loadTotals(); setInterval(loadTotals, 10 * 60 * 1000); }
   stuckDays.oninput = renderStuck;
   stuckCsv.onclick = () => {
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
@@ -440,7 +571,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
     a.download = `stuck-parcels-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
   };
-  load(); setInterval(load, 15000);
+  if (PAGE !== 'reviews') { load(); setInterval(load, 15000); }
   runBtn.onclick = async () => { runBtn.disabled = true; last.textContent = 'Running...'; await api('/api/run', { method: 'POST' }); runBtn.disabled = false; load(); };
   let REP = null;
   repBtn.onclick = async () => {
@@ -488,6 +619,57 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     a.download = `${repType.value}-products-${repFrom.value || 'all'}-${repTo.value || 'today'}.csv`;
     a.click();
   };
+  if (PAGE === 'reviews') {
+    for (const c of document.querySelectorAll('#app > .card')) c.hidden = true;
+    revCard.hidden = false; revSetup.hidden = false;
+    pageTitle.textContent = 'Product Reviews';
+    pageSub.textContent = 'Approve, hide or delete the reviews customers write on your product pages.';
+    let REV = [], RTAB = 'pending', APP_URL = '';
+    const stars = n => '<span style="color:#f5a623;letter-spacing:1px">' + '★'.repeat(n) + '</span><span style="color:#d4d4d4">' + '★'.repeat(5 - n) + '</span>';
+    const stText = { pending: 'Pending', published: 'Published', hidden: 'Hidden' };
+    const stCls = { pending: 'warn', published: 'on', hidden: 'off' };
+    async function loadReviews() {
+      const r = await api('/api/reviews');
+      if (r.error) { revMsg.textContent = r.error; return; }
+      REV = r.reviews; revAuto.checked = r.autoPublish;
+      if (r.appUrl !== APP_URL) {
+        APP_URL = r.appUrl || location.origin;
+        snipMain.value = snipMain.defaultValue.replace('__APP_URL__', APP_URL);
+      }
+      revTabs.innerHTML = ['pending', 'published', 'hidden', 'all'].map(t => `<span class="pill btn${t === RTAB ? ' sel' : ''}" data-t="${t}">${t === 'all' ? 'All' : stText[t]} (${t === 'all' ? REV.length : r.counts[t] || 0})</span>`).join('');
+      revTabs.querySelectorAll('[data-t]').forEach(p => p.onclick = () => { RTAB = p.dataset.t; loadReviews(); });
+      renderReviews();
+    }
+    function renderReviews() {
+      const q = revSearch.value.trim().toLowerCase();
+      const list = REV.filter(r => (RTAB === 'all' || r.status === RTAB) && (!q || [r.productTitle, r.name, r.title, r.body].join(' ').toLowerCase().includes(q)));
+      revBody.innerHTML = list.map(r => `<tr>
+        <td>${esc(String(r.createdAt).slice(0, 10))}</td>
+        <td style="white-space:normal;min-width:140px">${esc(r.productTitle || 'Product ' + r.productId)}</td>
+        <td>${stars(Number(r.rating))}</td>
+        <td>${esc(r.name)}</td>
+        <td style="white-space:normal;min-width:260px">${r.title ? '<b>' + esc(r.title) + '</b><br>' : ''}${esc(r.body)}</td>
+        <td><span class="pill ${stCls[r.status]}">${stText[r.status] || esc(r.status)}</span></td>
+        <td><div class="row" style="gap:6px;flex-wrap:nowrap">
+          ${r.status !== 'published' ? `<button data-id="${r.id}" data-a="publish">Publish</button>` : ''}
+          ${r.status !== 'hidden' ? `<button class="secondary" data-id="${r.id}" data-a="hide">Hide</button>` : ''}
+          <button class="secondary" data-id="${r.id}" data-a="delete" style="color:var(--bad)">Delete</button></div></td>
+      </tr>`).join('') || `<tr><td colspan="7" class="muted">${RTAB === 'pending' ? 'No reviews waiting for approval.' : 'No reviews here yet.'}</td></tr>`;
+      revBody.querySelectorAll('button[data-id]').forEach(b => b.onclick = async () => {
+        if (b.dataset.a === 'delete' && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sure? Delete'; return; }
+        revMsg.textContent = ''; b.disabled = true; b.textContent = '...';
+        const r = await api('/api/reviews/' + b.dataset.id, { method: 'POST', body: JSON.stringify({ action: b.dataset.a }) });
+        if (r.error) revMsg.textContent = r.error;
+        loadReviews();
+      });
+    }
+    revSearch.oninput = renderReviews;
+    revAuto.onchange = async () => { await api('/api/reviews-settings', { method: 'POST', body: JSON.stringify({ autoPublish: revAuto.checked }) }); };
+    const copy = (ta, m) => () => { ta.select(); navigator.clipboard?.writeText(ta.value).catch(() => document.execCommand('copy')); m.textContent = 'Copied!'; setTimeout(() => m.textContent = '', 2000); };
+    copyMain.onclick = copy(snipMain, copyMainMsg);
+    copyStars.onclick = copy(snipStars, copyStarsMsg);
+    loadReviews();
+  }
   if (PAGE === 'settings') {
     for (const c of document.querySelectorAll('#app > .card')) c.hidden = c.id !== 'setCard';
     pageTitle.textContent = 'Settings';

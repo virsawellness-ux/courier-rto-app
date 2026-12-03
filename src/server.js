@@ -7,7 +7,8 @@ import { base, config, getCouriers, mergeSettings, runForShop, DEFAULT_SETTINGS,
 import { runSync, runImport, getState, dropState } from './sync.js';
 import { trackAny } from './couriers.js';
 import { shopName, productReport, gql, orderCheck, ordersBeforeStart } from './shopify.js';
-import { initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop } from './db.js';
+import { initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview } from './db.js';
+import { productInfo, syncProduct, NS as REVIEWS_NS } from './reviews.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -132,7 +133,7 @@ async function requireShop(req, res, next) {
 const page = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
 const privacy = fs.readFileSync(path.join(__dirname, 'public', 'privacy.html'), 'utf8');
 
-const PAGES = { '/': 'home', '/delivered': 'delivered', '/returned': 'returned', '/settings': 'settings' };
+const PAGES = { '/': 'home', '/delivered': 'delivered', '/returned': 'returned', '/reviews': 'reviews', '/settings': 'settings' };
 app.get(Object.keys(PAGES), (req, res) => {
   const shop = isShop(req.query.shop) ? req.query.shop : '';
   res.setHeader('Content-Security-Policy', `frame-ancestors ${shop ? 'https://' + shop : 'https://*.myshopify.com'} https://admin.shopify.com;`);
@@ -170,6 +171,72 @@ app.get('/cron', (req, res) => {
   runAll();
 });
 
+// ---------- Product reviews: form on the store's product page sends reviews here ----------
+const hits = new Map(); // ip -> [times]
+function tooMany(key, max, ms) {
+  const now = Date.now();
+  const list = (hits.get(key) || []).filter((t) => now - t < ms);
+  list.push(now); hits.set(key, list);
+  if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((t) => now - t < ms)) hits.delete(k);
+  return list.length > max;
+}
+const clean = (v, max) => String(v ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, max);
+
+app.use('/reviews', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+});
+
+app.get('/reviews/ping', (_req, res) => res.json({ ok: true }));
+
+app.post('/reviews/submit', async (req, res) => {
+  const b = req.body || {};
+  if (b.website) return res.json({ ok: true, published: false }); // hidden field only bots fill in
+  const shop = String(b.shop || '').toLowerCase();
+  const productId = String(b.productId || '').replace(/\D/g, '');
+  const rating = Math.round(Number(b.rating));
+  const name = clean(b.name, 60);
+  const title = clean(b.title, 120);
+  const body = clean(b.body, 2000);
+  if (!isShop(shop) || !productId) return res.status(400).json({ error: 'Invalid store or product.' });
+  if (!(rating >= 1 && rating <= 5)) return res.status(400).json({ error: 'Please choose a star rating.' });
+  if (!name) return res.status(400).json({ error: 'Please enter your name.' });
+  if (body.length < 3) return res.status(400).json({ error: 'Please write your review.' });
+  if (tooMany('ip:' + req.ip, 10, 3600000) || tooMany('shop:' + shop, 300, 86400000)) {
+    return res.status(429).json({ error: 'Too many reviews. Please try again later.' });
+  }
+  try {
+    const ctx = await loadCtx(shop);
+    if (!ctx?.accessToken) return res.status(400).json({ error: 'Reviews are not active for this store.' });
+    await runForShop(ctx, async () => {
+      let product = null;
+      try {
+        product = await productInfo(productId);
+        if (!product) return res.status(400).json({ error: 'Product not found.' });
+      } catch { /* no product permission yet: use what the page sent */ }
+      const autoPublish = Boolean(ctx.settings.reviews?.autoPublish);
+      const r = await addReview(shop, {
+        productId, rating, name, title, body,
+        productTitle: product?.title || clean(b.productTitle, 200),
+        productHandle: product?.handle || clean(b.productHandle, 200),
+        status: autoPublish ? 'published' : 'pending',
+      });
+      let published = false;
+      if (autoPublish) {
+        try { await syncProduct(productId); published = true; } catch (e) { console.warn('Review sync failed', shop, e.message); }
+      }
+      console.log(JSON.stringify({ review: r.id, shop, productId, rating, status: r.status }));
+      res.json({ ok: true, published });
+    });
+  } catch (e) {
+    console.error('Review submit failed', shop, e.message);
+    res.status(500).json({ error: 'Could not save your review. Please try again.' });
+  }
+});
+
 // ---------- API (always for the store that opened the app) ----------
 app.get('/api/status', requireShop, async (_req, res) => {
   let shop = null;
@@ -187,6 +254,43 @@ app.get('/api/status', requireShop, async (_req, res) => {
     running: state.running, lastRun: state.lastRun, lastSummary: state.lastSummary, log: state.log.slice(0, 100),
     orders: [...state.orders.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
   });
+});
+
+app.get('/api/reviews', requireShop, async (req, res) => {
+  const status = ['pending', 'published', 'hidden'].includes(req.query.status) ? req.query.status : '';
+  res.json({
+    reviews: await listReviews(req.ctx.shop, { status, limit: 1000 }),
+    counts: await countReviews(req.ctx.shop),
+    autoPublish: Boolean(req.ctx.settings.reviews?.autoPublish),
+    appUrl: base.appUrl, namespace: REVIEWS_NS,
+  });
+});
+
+// action: publish | hide | delete
+app.post('/api/reviews/:id', requireShop, async (req, res) => {
+  const id = Number(req.params.id);
+  const action = String(req.body?.action || '');
+  const r = await getReview(req.ctx.shop, id);
+  if (!r) return res.status(404).json({ error: 'Review not found' });
+  if (action === 'delete') await deleteReview(req.ctx.shop, id);
+  else if (action === 'publish' || action === 'hide') await setReviewStatus(req.ctx.shop, id, action === 'publish' ? 'published' : 'hidden');
+  else return res.status(400).json({ error: 'Unknown action' });
+  // Update the product page if this review was (or is now) on it
+  if (r.status === 'published' || action === 'publish') {
+    try { await syncProduct(r.productId); } catch (e) {
+      if (action === 'publish') await setReviewStatus(req.ctx.shop, id, r.status);
+      return res.status(400).json({ error: e.message });
+    }
+  }
+  res.json({ ok: true });
+});
+
+app.post('/api/reviews-settings', requireShop, async (req, res) => {
+  const rec = await getShop(req.ctx.shop);
+  const settings = { ...(rec.settings || {}), reviews: { autoPublish: Boolean(req.body?.autoPublish) } };
+  await saveShop(req.ctx.shop, { ...rec, settings, shop: undefined, active: undefined });
+  req.ctx.settings = mergeSettings(settings);
+  res.json({ ok: true });
 });
 
 app.post('/api/run', requireShop, async (_req, res) => res.json(await runSync()));
@@ -257,6 +361,7 @@ app.post('/api/settings', requireShop, async (req, res) => {
       markFulfillmentDelivered: Boolean(b.markFulfillmentDelivered),
       returnKeywords: String(b.returnKeywords ?? DEFAULT_SETTINGS.returnKeywords).slice(0, 500),
       couriers: {},
+      reviews: cur.reviews || {},
     };
     for (const k of Object.keys(COURIER_INFO)) {
       const old = cur.couriers[k];

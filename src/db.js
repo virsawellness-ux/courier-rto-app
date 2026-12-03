@@ -38,6 +38,20 @@ export async function initDb() {
     active BOOLEAN NOT NULL DEFAULT TRUE,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS reviews (
+    id SERIAL PRIMARY KEY,
+    shop TEXT NOT NULL,
+    product_id TEXT NOT NULL,
+    product_title TEXT NOT NULL DEFAULT '',
+    product_handle TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    rating INT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  await pool.query('CREATE INDEX IF NOT EXISTS reviews_shop_product ON reviews (shop, product_id)');
 }
 
 const readFile = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } };
@@ -83,4 +97,68 @@ export async function deactivateShop(shop) {
 export async function deleteShop(shop) {
   if (pool) await pool.query('DELETE FROM shops WHERE shop=$1', [shop]);
   else { const all = readFile(); delete all[shop]; writeFile(all); }
+  await deleteShopReviews(shop);
+}
+
+// ---------- Product reviews (not encrypted: they are public on the store anyway) ----------
+const RFILE = process.env.REVIEWS_FILE || './reviews.json';
+const readR = () => { try { return JSON.parse(fs.readFileSync(RFILE, 'utf8')); } catch { return { next: 1, list: [] }; } };
+const writeR = (d) => fs.writeFileSync(RFILE, JSON.stringify(d));
+const COLS = 'id, product_id AS "productId", product_title AS "productTitle", product_handle AS "productHandle", name, rating, title, body, status, created_at AS "createdAt"';
+const strip = ({ shop: _s, ...r }) => r;
+
+export async function addReview(shop, r) {
+  if (pool) {
+    return (await pool.query(
+      `INSERT INTO reviews (shop, product_id, product_title, product_handle, name, rating, title, body, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING ${COLS}`,
+      [shop, r.productId, r.productTitle, r.productHandle, r.name, r.rating, r.title, r.body, r.status]
+    )).rows[0];
+  }
+  const d = readR();
+  const row = { id: d.next++, shop, ...r, createdAt: new Date().toISOString() };
+  d.list.push(row); writeR(d);
+  return strip(row);
+}
+
+// status: 'pending' | 'published' | 'hidden' | '' (all). Newest first.
+export async function listReviews(shop, { status = '', productId = '', limit = 500 } = {}) {
+  if (pool) {
+    const where = ['shop=$1']; const args = [shop];
+    if (status) { args.push(status); where.push(`status=$${args.length}`); }
+    if (productId) { args.push(productId); where.push(`product_id=$${args.length}`); }
+    args.push(limit);
+    return (await pool.query(`SELECT ${COLS} FROM reviews WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT $${args.length}`, args)).rows;
+  }
+  return readR().list.filter((r) => r.shop === shop && (!status || r.status === status) && (!productId || r.productId === productId))
+    .sort((a, b) => b.id - a.id).slice(0, limit).map(strip);
+}
+
+export async function countReviews(shop) {
+  const out = { pending: 0, published: 0, hidden: 0 };
+  if (pool) {
+    for (const r of (await pool.query('SELECT status, COUNT(*)::int AS n FROM reviews WHERE shop=$1 GROUP BY status', [shop])).rows) out[r.status] = r.n;
+  } else for (const r of readR().list) if (r.shop === shop) out[r.status] = (out[r.status] || 0) + 1;
+  return out;
+}
+
+export async function getReview(shop, id) {
+  if (pool) return (await pool.query(`SELECT ${COLS} FROM reviews WHERE shop=$1 AND id=$2`, [shop, id])).rows[0] || null;
+  const r = readR().list.find((x) => x.shop === shop && x.id === id);
+  return r ? strip(r) : null;
+}
+
+export async function setReviewStatus(shop, id, status) {
+  if (pool) { await pool.query('UPDATE reviews SET status=$3 WHERE shop=$1 AND id=$2', [shop, id, status]); return; }
+  const d = readR(); const r = d.list.find((x) => x.shop === shop && x.id === id); if (r) r.status = status; writeR(d);
+}
+
+export async function deleteReview(shop, id) {
+  if (pool) { await pool.query('DELETE FROM reviews WHERE shop=$1 AND id=$2', [shop, id]); return; }
+  const d = readR(); d.list = d.list.filter((x) => !(x.shop === shop && x.id === id)); writeR(d);
+}
+
+export async function deleteShopReviews(shop) {
+  if (pool) { await pool.query('DELETE FROM reviews WHERE shop=$1', [shop]); return; }
+  const d = readR(); d.list = d.list.filter((x) => x.shop !== shop); writeR(d);
 }
