@@ -298,6 +298,7 @@ app.get('/api/reviews', requireShop, async (req, res) => {
     reviews,
     counts: await countReviews(req.ctx.shop),
     autoPublish: Boolean(req.ctx.settings.reviews?.autoPublish),
+    showDate: Boolean(req.ctx.settings.reviews?.showDate),
     appUrl: base.appUrl, namespace: REVIEWS_NS,
   });
 });
@@ -387,9 +388,18 @@ app.post('/api/reviews-import', requireShop, async (req, res) => {
 
 app.post('/api/reviews-settings', requireShop, async (req, res) => {
   const rec = await getShop(req.ctx.shop);
-  const settings = { ...(rec.settings || {}), reviews: { autoPublish: Boolean(req.body?.autoPublish) } };
+  const old = req.ctx.settings.reviews || {};
+  const next = { autoPublish: Boolean(req.body?.autoPublish), showDate: Boolean(req.body?.showDate) };
+  const settings = { ...(rec.settings || {}), reviews: next };
   await saveShop(req.ctx.shop, { ...rec, settings, shop: undefined, active: undefined });
   req.ctx.settings = mergeSettings(settings);
+  // Show/hide date changes what the store shows: update every product that has reviews
+  if (Boolean(old.showDate) !== next.showDate) {
+    const ids = [...new Set((await listReviews(req.ctx.shop, { status: 'published', limit: 100000 })).map((r) => r.productId))];
+    for (const id of ids) {
+      try { await syncProduct(id); } catch (e) { return res.status(400).json({ error: e.message }); }
+    }
+  }
   res.json({ ok: true });
 });
 

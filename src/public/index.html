@@ -237,6 +237,7 @@
       <p class="desc">Reviews customers write on your product pages. Published reviews show on the store; pending ones wait for you.</p>
       <div class="row" id="revTabs" style="gap:8px"></div>
       <label class="chk" style="margin-top:12px"><input type="checkbox" id="revAuto" /> <span>Publish new reviews automatically (otherwise they wait here for your approval)</span></label>
+      <label class="chk"><input type="checkbox" id="revDate" /> <span>Show the review date on the store</span></label>
       <div id="revMsg" class="err"></div>
       <div class="scroll" style="max-height:600px;overflow:auto"><table><thead><tr><th>Date</th><th>Product</th><th>Rating</th><th>Name</th><th>Review</th><th>Photos</th><th>Status</th><th></th></tr></thead><tbody id="revBody"></tbody></table></div>
     </div>
@@ -318,6 +319,7 @@
 .sr-body{margin:10px 0 0;font-size:16px;line-height:1.55;letter-spacing:.01em;word-wrap:break-word}
 .sr-it{margin-top:14px;font-size:14px;color:#9a9a9a}
 .sr-it span{display:block;color:#1a1a1a;font-size:15px;margin-top:2px}
+.sr-date{margin-top:12px;font-size:13px;color:#9a9a9a}
 .sr-more{display:block;margin:6px auto 0}
 .sr-all .sr-more{display:none}
 .sr-box{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center}
@@ -373,6 +375,7 @@
       {%- if r.title != blank -%}&lt;p class="sr-t">{{ r.title | escape }}&lt;/p>{%- endif -%}
       &lt;p class="sr-body">{{ r.body | escape | newline_to_br }}&lt;/p>
       {%- if r.variant != blank -%}&lt;div class="sr-it">Item type:&lt;span>{{ r.variant | escape }}&lt;/span>&lt;/div>{%- endif -%}
+      {%- if rv.showDate -%}&lt;div class="sr-date">{{ r.date | date: "%d %b %Y" }}&lt;/div>{%- endif -%}
     &lt;/div>
   &lt;/div>
 {%- endfor -%}
@@ -731,7 +734,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     async function loadReviews() {
       const r = await api('/api/reviews');
       if (r.error) { revMsg.textContent = r.error; return; }
-      REV = r.reviews; revAuto.checked = r.autoPublish;
+      REV = r.reviews; revAuto.checked = r.autoPublish; revDate.checked = r.showDate;
       if (r.appUrl !== APP_URL) {
         APP_URL = r.appUrl || location.origin;
         snipMain.value = snipMain.defaultValue.replace('__APP_URL__', APP_URL);
@@ -765,7 +768,11 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       });
     }
     revSearch.oninput = renderReviews;
-    revAuto.onchange = async () => { await api('/api/reviews-settings', { method: 'POST', body: JSON.stringify({ autoPublish: revAuto.checked }) }); };
+    revAuto.onchange = revDate.onchange = async () => {
+      revMsg.textContent = '';
+      const r = await api('/api/reviews-settings', { method: 'POST', body: JSON.stringify({ autoPublish: revAuto.checked, showDate: revDate.checked }) });
+      if (r.error) revMsg.textContent = r.error;
+    };
     const copy = (ta, m) => () => { ta.select(); navigator.clipboard?.writeText(ta.value).catch(() => document.execCommand('copy')); m.textContent = 'Copied!'; setTimeout(() => m.textContent = '', 2000); };
     let RIM = [];
     const NONE = '(none)';

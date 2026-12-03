@@ -1,7 +1,7 @@
 // Product reviews: customers write them on the product page, the merchant approves them in the app,
 // and approved reviews are copied into the product's metafields. The store's product page then shows
 // them straight from Shopify (fast, works even while our free server is asleep, and Google can read them).
-import { config } from './config.js';
+import { config, current } from './config.js';
 import { gql } from './shopify.js';
 import { listReviews, updateReview } from './db.js';
 
@@ -133,6 +133,7 @@ export async function syncProduct(productId) {
   const data = {
     count,
     avg: Math.round(avg * 10) / 10,
+    showDate: Boolean(current().settings.reviews?.showDate),
     reviews: all.slice(0, KEEP).map((r) => ({
       name: r.name, rating: Number(r.rating), title: r.title, body: r.body,
       date: new Date(r.createdAt).toISOString().slice(0, 10),
