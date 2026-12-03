@@ -52,6 +52,9 @@ export async function initDb() {
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
   await pool.query('CREATE INDEX IF NOT EXISTS reviews_shop_product ON reviews (shop, product_id)');
+  await pool.query(`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS photos TEXT NOT NULL DEFAULT '[]'`);
+  await pool.query('ALTER TABLE reviews ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT FALSE');
+  await pool.query(`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS variant TEXT NOT NULL DEFAULT ''`);
 }
 
 const readFile = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } };
@@ -104,19 +107,25 @@ export async function deleteShop(shop) {
 const RFILE = process.env.REVIEWS_FILE || './reviews.json';
 const readR = () => { try { return JSON.parse(fs.readFileSync(RFILE, 'utf8')); } catch { return { next: 1, list: [] }; } };
 const writeR = (d) => fs.writeFileSync(RFILE, JSON.stringify(d));
-const COLS = 'id, product_id AS "productId", product_title AS "productTitle", product_handle AS "productHandle", name, rating, title, body, status, created_at AS "createdAt"';
-const strip = ({ shop: _s, ...r }) => r;
+const COLS = 'id, product_id AS "productId", product_title AS "productTitle", product_handle AS "productHandle", name, rating, title, body, status, created_at AS "createdAt", photos, verified, variant';
+// photos: [{ id, url }] (Shopify Files). Saved as JSON text.
+const strip = ({ shop: _s, ...r }) => ({
+  ...r,
+  photos: Array.isArray(r.photos) ? r.photos : (() => { try { return JSON.parse(r.photos || '[]'); } catch { return []; } })(),
+  verified: Boolean(r.verified), variant: r.variant || '',
+});
 
 export async function addReview(shop, r) {
   if (pool) {
     return (await pool.query(
-      `INSERT INTO reviews (shop, product_id, product_title, product_handle, name, rating, title, body, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING ${COLS}`,
-      [shop, r.productId, r.productTitle, r.productHandle, r.name, r.rating, r.title, r.body, r.status]
-    )).rows[0];
+      `INSERT INTO reviews (shop, product_id, product_title, product_handle, name, rating, title, body, status, created_at, photos, verified, variant)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,COALESCE($10::timestamptz, NOW()),$11,$12,$13) RETURNING ${COLS}`,
+      [shop, r.productId, r.productTitle, r.productHandle, r.name, r.rating, r.title, r.body, r.status, r.createdAt || null,
+        JSON.stringify(r.photos || []), Boolean(r.verified), r.variant || '']
+    )).rows.map(strip)[0];
   }
   const d = readR();
-  const row = { id: d.next++, shop, ...r, createdAt: new Date().toISOString() };
+  const row = { id: d.next++, shop, photos: [], verified: false, variant: '', ...r, createdAt: r.createdAt || new Date().toISOString() };
   d.list.push(row); writeR(d);
   return strip(row);
 }
@@ -128,7 +137,7 @@ export async function listReviews(shop, { status = '', productId = '', limit = 5
     if (status) { args.push(status); where.push(`status=$${args.length}`); }
     if (productId) { args.push(productId); where.push(`product_id=$${args.length}`); }
     args.push(limit);
-    return (await pool.query(`SELECT ${COLS} FROM reviews WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT $${args.length}`, args)).rows;
+    return (await pool.query(`SELECT ${COLS} FROM reviews WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT $${args.length}`, args)).rows.map(strip);
   }
   return readR().list.filter((r) => r.shop === shop && (!status || r.status === status) && (!productId || r.productId === productId))
     .sort((a, b) => b.id - a.id).slice(0, limit).map(strip);
@@ -143,9 +152,21 @@ export async function countReviews(shop) {
 }
 
 export async function getReview(shop, id) {
-  if (pool) return (await pool.query(`SELECT ${COLS} FROM reviews WHERE shop=$1 AND id=$2`, [shop, id])).rows[0] || null;
+  if (pool) return (await pool.query(`SELECT ${COLS} FROM reviews WHERE shop=$1 AND id=$2`, [shop, id])).rows.map(strip)[0] || null;
   const r = readR().list.find((x) => x.shop === shop && x.id === id);
   return r ? strip(r) : null;
+}
+
+// Change photos and/or verified of one review
+export async function updateReview(shop, id, f) {
+  if (pool) {
+    if ('photos' in f) await pool.query('UPDATE reviews SET photos=$3 WHERE shop=$1 AND id=$2', [shop, id, JSON.stringify(f.photos)]);
+    if ('verified' in f) await pool.query('UPDATE reviews SET verified=$3 WHERE shop=$1 AND id=$2', [shop, id, Boolean(f.verified)]);
+    return;
+  }
+  const d = readR(); const r = d.list.find((x) => x.shop === shop && x.id === id);
+  if (r) { if ('photos' in f) r.photos = f.photos; if ('verified' in f) r.verified = Boolean(f.verified); }
+  writeR(d);
 }
 
 export async function setReviewStatus(shop, id, status) {

@@ -7,8 +7,8 @@ import { base, config, getCouriers, mergeSettings, runForShop, DEFAULT_SETTINGS,
 import { runSync, runImport, getState, dropState } from './sync.js';
 import { trackAny } from './couriers.js';
 import { shopName, productReport, gql, orderCheck, ordersBeforeStart } from './shopify.js';
-import { initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview } from './db.js';
-import { productInfo, syncProduct, NS as REVIEWS_NS } from './reviews.js';
+import { initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
+import { productInfo, syncProduct, allProducts, uploadPhoto, photosFromUrls, resolvePhotos, deletePhotos, orderHasProduct, NS as REVIEWS_NS } from './reviews.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -192,6 +192,19 @@ app.use('/reviews', (req, res, next) => {
 
 app.get('/reviews/ping', (_req, res) => res.json({ ok: true }));
 
+// Photo sent from the review form as "data:image/jpeg;base64,..." -> { buf, mime } or null
+function readPhoto(dataUrl) {
+  const m = /^data:(image\/(jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  if (!m) return null;
+  const buf = Buffer.from(m[3], 'base64');
+  if (buf.length < 100 || buf.length > 4 * 1024 * 1024) return null;
+  const isJpg = buf[0] === 0xff && buf[1] === 0xd8; const isPng = buf[0] === 0x89 && buf[1] === 0x50;
+  const isWebp = buf.slice(8, 12).toString() === 'WEBP';
+  return isJpg || isPng || isWebp ? { buf, mime: m[1] } : null;
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
 app.post('/reviews/submit', async (req, res) => {
   const b = req.body || {};
   if (b.website) return res.json({ ok: true, published: false }); // hidden field only bots fill in
@@ -218,8 +231,26 @@ app.post('/reviews/submit', async (req, res) => {
         if (!product) return res.status(400).json({ error: 'Product not found.' });
       } catch { /* no product permission yet: use what the page sent */ }
       const autoPublish = Boolean(ctx.settings.reviews?.autoPublish);
+      // Item type (variant), e.g. "2 liters"
+      let variant = product?.variants?.get(String(b.variantId || '').replace(/\D/g, '')) || '';
+      if (/^default title$/i.test(variant)) variant = '';
+      // Verified: the order number they typed exists and has this product
+      let verified = false;
+      if (clean(b.orderNumber, 30)) { try { verified = await orderHasProduct(clean(b.orderNumber, 30), productId); } catch { /* ignore */ } }
+      // Photos (max 3) go to the store's Shopify Files
+      const photos = [];
+      for (const [i, p] of (Array.isArray(b.photos) ? b.photos.slice(0, 3) : []).entries()) {
+        const ph = readPhoto(p);
+        if (!ph) continue;
+        try { photos.push({ id: await uploadPhoto(ph.buf, ph.mime, `review-${productId}-${Date.now()}-${i + 1}.${ph.mime.split('/')[1].replace('jpeg', 'jpg')}`) }); }
+        catch (e) { console.warn('Review photo not saved', shop, e.message); break; }
+      }
+      for (let t = 0; t < 5 && photos.some((p) => !p.url && !p.failed); t++) {
+        await wait(1500);
+        try { await resolvePhotos(photos); } catch { break; }
+      }
       const r = await addReview(shop, {
-        productId, rating, name, title, body,
+        productId, rating, name, title, body, variant, verified, photos,
         productTitle: product?.title || clean(b.productTitle, 200),
         productHandle: product?.handle || clean(b.productHandle, 200),
         status: autoPublish ? 'published' : 'pending',
@@ -228,8 +259,8 @@ app.post('/reviews/submit', async (req, res) => {
       if (autoPublish) {
         try { await syncProduct(productId); published = true; } catch (e) { console.warn('Review sync failed', shop, e.message); }
       }
-      console.log(JSON.stringify({ review: r.id, shop, productId, rating, status: r.status }));
-      res.json({ ok: true, published });
+      console.log(JSON.stringify({ review: r.id, shop, productId, rating, status: r.status, photos: photos.length, verified }));
+      res.json({ ok: true, published, verified });
     });
   } catch (e) {
     console.error('Review submit failed', shop, e.message);
@@ -258,21 +289,27 @@ app.get('/api/status', requireShop, async (_req, res) => {
 
 app.get('/api/reviews', requireShop, async (req, res) => {
   const status = ['pending', 'published', 'hidden'].includes(req.query.status) ? req.query.status : '';
+  const reviews = await listReviews(req.ctx.shop, { status, limit: 1000 });
+  // Photos Shopify was still processing: get their links now (a few at a time)
+  for (const r of reviews.filter((x) => x.photos.some((p) => !p.url && !p.failed)).slice(0, 30)) {
+    try { if (await resolvePhotos(r.photos)) await updateReview(req.ctx.shop, r.id, { photos: r.photos }); } catch { break; }
+  }
   res.json({
-    reviews: await listReviews(req.ctx.shop, { status, limit: 1000 }),
+    reviews,
     counts: await countReviews(req.ctx.shop),
     autoPublish: Boolean(req.ctx.settings.reviews?.autoPublish),
     appUrl: base.appUrl, namespace: REVIEWS_NS,
   });
 });
 
-// action: publish | hide | delete
+// action: publish | hide | delete | verify | unverify
 app.post('/api/reviews/:id', requireShop, async (req, res) => {
   const id = Number(req.params.id);
   const action = String(req.body?.action || '');
   const r = await getReview(req.ctx.shop, id);
   if (!r) return res.status(404).json({ error: 'Review not found' });
-  if (action === 'delete') await deleteReview(req.ctx.shop, id);
+  if (action === 'delete') { await deleteReview(req.ctx.shop, id); await deletePhotos(r.photos); }
+  else if (action === 'verify' || action === 'unverify') await updateReview(req.ctx.shop, id, { verified: action === 'verify' });
   else if (action === 'publish' || action === 'hide') await setReviewStatus(req.ctx.shop, id, action === 'publish' ? 'published' : 'hidden');
   else return res.status(400).json({ error: 'Unknown action' });
   // Update the product page if this review was (or is now) on it
@@ -283,6 +320,69 @@ app.post('/api/reviews/:id', requireShop, async (req, res) => {
     }
   }
   res.json({ ok: true });
+});
+
+// Bulk upload: rows from a CSV / Excel file -> { product, rating, name, title, body, date }
+// "product" can be the product link, handle, ID or exact title.
+function parseDate(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return null;
+  let d;
+  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(s); // 25/11/2026 (day first)
+  if (m) d = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1]));
+  else if (/^\d{5}(\.\d+)?$/.test(s)) d = new Date(Date.UTC(1899, 11, 30) + Number(s) * 86400000); // Excel date number
+  else d = new Date(s);
+  return Number.isNaN(d.getTime()) || d.getTime() > Date.now() + 86400000 || d.getUTCFullYear() < 2000 ? null : d.toISOString();
+}
+
+app.post('/api/reviews-import', requireShop, async (req, res) => {
+  const rows = Array.isArray(req.body?.rows) ? req.body.rows.slice(0, 5000) : [];
+  if (!rows.length) return res.status(400).json({ error: 'No rows found in file' });
+  const status = req.body.publish ? 'published' : 'pending';
+  let products;
+  try { products = await allProducts(); } catch (e) { return res.status(400).json({ error: e.message }); }
+  const byId = new Map(), byHandle = new Map(), byTitle = new Map();
+  for (const p of products) { byId.set(p.id, p); byHandle.set(p.handle.toLowerCase(), p); byTitle.set(p.title.trim().toLowerCase(), p); }
+  const find = (v) => {
+    const s = String(v ?? '').trim();
+    if (!s) return null;
+    const handle = (/\/products\/([^/?#]+)/.exec(s) || [])[1];
+    if (handle) return byHandle.get(decodeURIComponent(handle).toLowerCase()) || null;
+    const id = s.replace(/^gid:\/\/shopify\/Product\//, '');
+    return byId.get(id) || byHandle.get(s.toLowerCase()) || byTitle.get(s.toLowerCase()) || null;
+  };
+  const out = { added: 0, skipped: 0, problems: [] };
+  let photoProblem = '';
+  const touched = new Set();
+  for (const [i, r] of rows.entries()) {
+    const line = i + 2; // row 1 = headings
+    const p = find(r.product);
+    const rating = Math.round(Number(String(r.rating ?? '').replace(/[^\d.]/g, '')));
+    const body = clean(r.body, 2000);
+    const problem = !p ? `product "${clean(r.product, 60)}" not found` : !(rating >= 1 && rating <= 5) ? 'rating must be 1 to 5' : !body ? 'review text is empty' : '';
+    if (problem) { out.skipped++; if (out.problems.length < 50) out.problems.push(`Row ${line}: ${problem}`); continue; }
+    // Photo links (Loox / Judge.me exports): Shopify copies them into the store's Files
+    let photos = [];
+    const urls = String(r.photos ?? '').split(/[\s,;|]+/).filter((u) => /^https:\/\/\S+$/i.test(u)).slice(0, 3);
+    if (urls.length && !photoProblem) {
+      try { photos = (await photosFromUrls(urls)).map((pid) => ({ id: pid })); }
+      catch (e) { photoProblem = e.message; out.problems.push(`Photos not copied: ${e.message}`); }
+    }
+    await addReview(req.ctx.shop, {
+      productId: p.id, productTitle: p.title, productHandle: p.handle, rating, body,
+      name: clean(r.name, 60) || 'Customer', title: clean(r.title, 120), status, createdAt: parseDate(r.date),
+      variant: clean(r.variant, 80), verified: /^(1|y|yes|true|verified|haan|ha)$/i.test(String(r.verified ?? '').trim()), photos,
+    });
+    out.added++;
+    touched.add(p.id);
+  }
+  if (status === 'published') {
+    for (const id of touched) {
+      try { await syncProduct(id); } catch (e) { out.problems.push(`Product ${id}: not updated on the store (${e.message})`); break; }
+    }
+  }
+  out.products = touched.size;
+  res.json(out);
 });
 
 app.post('/api/reviews-settings', requireShop, async (req, res) => {

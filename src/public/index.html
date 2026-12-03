@@ -238,8 +238,29 @@
       <div class="row" id="revTabs" style="gap:8px"></div>
       <label class="chk" style="margin-top:12px"><input type="checkbox" id="revAuto" /> <span>Publish new reviews automatically (otherwise they wait here for your approval)</span></label>
       <div id="revMsg" class="err"></div>
-      <div class="scroll" style="max-height:600px;overflow:auto"><table><thead><tr><th>Date</th><th>Product</th><th>Rating</th><th>Name</th><th>Review</th><th>Status</th><th></th></tr></thead><tbody id="revBody"></tbody></table></div>
+      <div class="scroll" style="max-height:600px;overflow:auto"><table><thead><tr><th>Date</th><th>Product</th><th>Rating</th><th>Name</th><th>Review</th><th>Photos</th><th>Status</th><th></th></tr></thead><tbody id="revBody"></tbody></table></div>
     </div>
+    <details class="card" id="revImport" hidden>
+      <summary class="card-h"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></svg></span><h2>Upload many reviews (CSV / Excel)</h2><svg class="chev" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <p class="muted" style="margin:0 0 10px">One review per row. Columns: product (product link, handle or exact name), rating (1 to 5), name, title, review, date, photos (photo links), item type, verified (yes/no). Files exported from Loox or Judge.me also work. <a href="#" id="rimSample">Download sample file</a></p>
+      <div class="row"><input id="rimFile" type="file" accept=".csv,.xlsx,.xls" /></div>
+      <div id="rimCols" hidden style="margin-top:10px">
+        <div class="row">
+          <label>Product <select id="rimProduct"></select></label>
+          <label>Rating <select id="rimRating"></select></label>
+          <label>Name <select id="rimName"></select></label>
+          <label>Title <select id="rimTitle"></select></label>
+          <label>Review <select id="rimBody"></select></label>
+          <label>Date <select id="rimDate"></select></label>
+          <label>Photos <select id="rimPhotos"></select></label>
+          <label>Item type <select id="rimVariant"></select></label>
+          <label>Verified <select id="rimVerified"></select></label>
+        </div>
+        <label class="chk"><input type="checkbox" id="rimPublish" checked /> <span>Publish these reviews on the store right away</span></label>
+        <div class="row"><button type="button" id="rimBtn">Upload reviews</button></div>
+      </div>
+      <pre id="rimOut" hidden></pre>
+    </details>
     <details class="card" id="revSetup" hidden>
       <summary class="card-h"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg></span><h2>Show reviews on your store (one-time setup)</h2><svg class="chev" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
       <ol style="margin:0;padding-left:20px;line-height:1.8">
@@ -254,93 +275,172 @@
       <textarea id="snipMain" readonly rows="6" style="width:100%;font:12px/1.4 monospace;border:1px solid var(--line);border-radius:10px;padding:10px">{%- assign rv = product.metafields.store_reviews.data.value -%}
 &lt;div id="sr-reviews" class="sr">
 &lt;style>
-.sr{max-width:900px;margin:32px auto;padding:0 4px;font:inherit;color:inherit}
-.sr-h{margin:0 0 8px;font-size:1.6em}
-.sr-stars{display:inline-block;letter-spacing:2px;font-size:18px;line-height:1;background:linear-gradient(90deg,#f5a623 var(--p),#d4d4d4 var(--p));-webkit-background-clip:text;background-clip:text;color:transparent}
-.sr-stars:before{content:"\2605\2605\2605\2605\2605"}
-.sr-sum{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
-.sr-sum .sr-stars{font-size:24px}
-.sr-btn{font:inherit;cursor:pointer;padding:10px 22px;border:1px solid currentColor;background:transparent;color:inherit;border-radius:4px}
-.sr-btn:hover{opacity:.75}
-.sr-form{margin:16px 0;padding:16px;border:1px solid rgba(128,128,128,.3);border-radius:8px;display:grid;gap:10px;max-width:560px}
+.sr{max-width:1400px;margin:40px auto;padding:0 16px;color:inherit;font:inherit}
+.sr *{box-sizing:border-box}
+.sr-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:22px}
+.sr-total{display:flex;align-items:center;gap:10px;font-size:20px}
+.sr-st{display:inline-flex;gap:2px;vertical-align:middle}
+.sr-st svg{width:18px;height:18px}
+.sr-total .sr-st svg{width:28px;height:28px}
+.sr-btn{font:inherit;font-size:16px;cursor:pointer;padding:11px 20px;border:1px solid #d9dbe0;background:#fff;color:#222;border-radius:8px}
+.sr-btn:hover{border-color:#999}
+.sr-btn.dark{background:#111;color:#fff;border-color:#111}
+.sr-form{margin:0 0 24px;padding:20px;border:1px solid #e6e6e6;border-radius:12px;background:#fff;color:#222;display:grid;gap:12px;max-width:620px}
 .sr-form[hidden]{display:none}
-.sr-form input,.sr-form textarea{font:inherit;width:100%;box-sizing:border-box;padding:10px;border:1px solid rgba(128,128,128,.45);border-radius:4px;background:transparent;color:inherit}
+.sr-form input:not([type=radio]):not([type=file]),.sr-form textarea{font:inherit;width:100%;padding:11px 12px;border:1px solid #d0d0d0;border-radius:8px;background:#fff;color:#222}
+.sr-lbl{font-size:14px;opacity:.75;margin-bottom:4px}
 .sr-rate{display:inline-flex;flex-direction:row-reverse;justify-content:flex-end}
 .sr-rate input{position:absolute;opacity:0;width:1px;height:1px}
-.sr-rate label{font-size:30px;line-height:1;color:#d4d4d4;cursor:pointer;padding:0 2px}
+.sr-rate label{font-size:34px;line-height:1;color:#d4d4d4;cursor:pointer;padding:0 2px}
 .sr-rate input:checked~label,.sr-rate label:hover,.sr-rate label:hover~label{color:#f5a623}
+.sr-pics{display:flex;gap:8px;flex-wrap:wrap}
+.sr-pics img{width:70px;height:70px;object-fit:cover;border-radius:8px;border:1px solid #ddd}
+.sr-addpic{display:inline-flex;align-items:center;gap:8px;cursor:pointer;padding:10px 14px;border:1px dashed #bbb;border-radius:8px;font-size:15px}
+.sr-addpic input{display:none}
 .sr-hp{position:absolute;left:-9999px}
-.sr-msg{min-height:1em;opacity:.8}
-.sr-list{margin-top:18px}
-.sr-item{padding:16px 0;border-top:1px solid rgba(128,128,128,.25)}
-.sr-item p{margin:6px 0}
-.sr-meta{font-size:.85em;opacity:.7}
-.sr-list .sr-item:nth-child(n+6){display:none}
-.sr-all .sr-list .sr-item{display:block}
+.sr-msg{min-height:1em;font-size:14px;color:#b42318}
+.sr-grid{column-count:4;column-gap:18px}
+@media (max-width:1100px){.sr-grid{column-count:3}}
+@media (max-width:760px){.sr-grid{column-count:2;column-gap:10px}.sr-card{margin-bottom:10px}.sr-in{padding:14px}}
+@media (max-width:380px){.sr-grid{column-count:1}}
+.sr-card{break-inside:avoid;margin:0 0 18px;background:#fff;color:#1a1a1a;border:1px solid #e9e9ec;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.sr-card.sr-x{display:none}
+.sr-all .sr-card.sr-x{display:block}
+.sr-ph{position:relative;display:block;width:100%;padding:0;border:0;background:#f3f3f3;cursor:zoom-in}
+.sr-ph img{display:block;width:100%;height:auto}
+.sr-more-ph{position:absolute;top:10px;right:10px;background:rgba(255,255,255,.92);color:#111;border-radius:99px;padding:3px 10px;font-size:14px;font-weight:600}
+.sr-in{padding:20px 22px}
+.sr-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.sr-name b{font-size:17px;letter-spacing:.02em}
+.sr-ver{display:inline-flex;align-items:center;gap:5px;font-size:14px}
+.sr-ver svg{width:15px;height:15px}
+.sr-t{font-weight:600;margin:10px 0 0}
+.sr-body{margin:10px 0 0;font-size:16px;line-height:1.55;letter-spacing:.01em;word-wrap:break-word}
+.sr-it{margin-top:14px;font-size:14px;color:#9a9a9a}
+.sr-it span{display:block;color:#1a1a1a;font-size:15px;margin-top:2px}
+.sr-more{display:block;margin:6px auto 0}
 .sr-all .sr-more{display:none}
-.sr-thanks{margin:0}
+.sr-box{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center}
+.sr-box[hidden]{display:none}
+.sr-box img{max-width:92vw;max-height:86vh;border-radius:8px}
+.sr-box button{position:absolute;background:rgba(255,255,255,.15);color:#fff;border:0;font-size:30px;width:48px;height:48px;border-radius:50%;cursor:pointer}
+.sr-close{top:16px;right:16px}.sr-prev{left:12px}.sr-next{right:12px}
 &lt;/style>
-&lt;h2 class="sr-h">Customer Reviews&lt;/h2>
-{%- if rv and rv.count > 0 -%}
-&lt;div class="sr-sum">&lt;span class="sr-stars" style="--p:{{ rv.avg | times: 20 }}%">&lt;/span>&lt;b>{{ rv.avg }} out of 5&lt;/b>&lt;span>Based on {{ rv.count }} review{% if rv.count != 1 %}s{% endif %}&lt;/span>&lt;/div>
-{%- else -%}
-&lt;p>No reviews yet. Be the first to review this product.&lt;/p>
-{%- endif -%}
-&lt;button type="button" class="sr-btn sr-open">Write a review&lt;/button>
+{%- capture star_on -%}&lt;svg viewBox="0 0 24 24" fill="#f5a623">&lt;path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/>&lt;/svg>{%- endcapture -%}
+{%- capture star_off -%}&lt;svg viewBox="0 0 24 24" fill="none" stroke="#f5a623" stroke-width="1.6">&lt;path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/>&lt;/svg>{%- endcapture -%}
+{%- capture star_half -%}&lt;svg viewBox="0 0 24 24">&lt;defs>&lt;linearGradient id="sr-half">&lt;stop offset="50%" stop-color="#f5a623"/>&lt;stop offset="50%" stop-color="transparent"/>&lt;/linearGradient>&lt;/defs>&lt;path fill="url(#sr-half)" stroke="#f5a623" stroke-width="1.6" d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/>&lt;/svg>{%- endcapture -%}
+&lt;div class="sr-top">
+  &lt;div class="sr-total">
+  {%- if rv and rv.count > 0 -%}
+    &lt;span class="sr-st">{%- for i in (1..5) -%}{%- assign half = i | minus: 0.5 -%}{%- if rv.avg >= i -%}{{ star_on }}{%- elsif rv.avg >= half -%}{{ star_half }}{%- else -%}{{ star_off }}{%- endif -%}{%- endfor -%}&lt;/span>
+    &lt;span>{{ rv.count }} Review{% if rv.count != 1 %}s{% endif %}&lt;/span>
+  {%- else -%}
+    &lt;span>No reviews yet. Be the first to review this product.&lt;/span>
+  {%- endif -%}
+  &lt;/div>
+  &lt;button type="button" class="sr-btn sr-open">Write a review&lt;/button>
+&lt;/div>
 &lt;form class="sr-form" hidden>
-&lt;div>&lt;div>Your rating&lt;/div>&lt;div class="sr-rate">
-&lt;input type="radio" name="rating" value="5" id="sr-r5">&lt;label for="sr-r5" title="5">&amp;#9733;&lt;/label>
-&lt;input type="radio" name="rating" value="4" id="sr-r4">&lt;label for="sr-r4" title="4">&amp;#9733;&lt;/label>
-&lt;input type="radio" name="rating" value="3" id="sr-r3">&lt;label for="sr-r3" title="3">&amp;#9733;&lt;/label>
-&lt;input type="radio" name="rating" value="2" id="sr-r2">&lt;label for="sr-r2" title="2">&amp;#9733;&lt;/label>
-&lt;input type="radio" name="rating" value="1" id="sr-r1">&lt;label for="sr-r1" title="1">&amp;#9733;&lt;/label>
-&lt;/div>&lt;/div>
-&lt;input name="name" maxlength="60" placeholder="Your name" required>
-&lt;input name="title" maxlength="120" placeholder="Review title (optional)">
-&lt;textarea name="body" rows="4" maxlength="2000" placeholder="Write your review" required>&lt;/textarea>
-&lt;input class="sr-hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-&lt;button type="submit" class="sr-btn">Submit review&lt;/button>
-&lt;div class="sr-msg">&lt;/div>
+  &lt;div>&lt;div class="sr-lbl">Your rating&lt;/div>&lt;div class="sr-rate">
+    &lt;input type="radio" name="rating" value="5" id="sr-r5">&lt;label for="sr-r5" title="5">&amp;#9733;&lt;/label>
+    &lt;input type="radio" name="rating" value="4" id="sr-r4">&lt;label for="sr-r4" title="4">&amp;#9733;&lt;/label>
+    &lt;input type="radio" name="rating" value="3" id="sr-r3">&lt;label for="sr-r3" title="3">&amp;#9733;&lt;/label>
+    &lt;input type="radio" name="rating" value="2" id="sr-r2">&lt;label for="sr-r2" title="2">&amp;#9733;&lt;/label>
+    &lt;input type="radio" name="rating" value="1" id="sr-r1">&lt;label for="sr-r1" title="1">&amp;#9733;&lt;/label>
+  &lt;/div>&lt;/div>
+  &lt;input name="name" maxlength="60" placeholder="Your name" required>
+  &lt;textarea name="body" rows="4" maxlength="2000" placeholder="Write your review" required>&lt;/textarea>
+  &lt;input name="orderNumber" maxlength="30" placeholder="Order number (optional)">
+  &lt;div>&lt;label class="sr-addpic">&lt;input type="file" accept="image/*" multiple class="sr-file">&amp;#128247; Add photos (up to 3)&lt;/label>&lt;/div>
+  &lt;div class="sr-pics">&lt;/div>
+  &lt;input class="sr-hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+  &lt;button type="submit" class="sr-btn dark">Submit review&lt;/button>
+  &lt;div class="sr-msg">&lt;/div>
 &lt;/form>
 {%- if rv and rv.count > 0 -%}
-&lt;div class="sr-list">
+&lt;div class="sr-grid">
 {%- for r in rv.reviews -%}
-&lt;div class="sr-item">
-&lt;span class="sr-stars" style="--p:{{ r.rating | times: 20 }}%">&lt;/span>
-{%- if r.title != blank %} &lt;b>{{ r.title | escape }}&lt;/b>{% endif %}
-&lt;p>{{ r.body | escape | newline_to_br }}&lt;/p>
-&lt;div class="sr-meta">{{ r.name | escape }} &amp;middot; {{ r.date | date: "%d %b %Y" }}&lt;/div>
-&lt;/div>
+  &lt;div class="sr-card{% if forloop.index > 12 %} sr-x{% endif %}">
+    {%- if r.photos.size > 0 -%}
+    &lt;button type="button" class="sr-ph" data-photos="{{ r.photos | join: ' ' | escape }}">
+      &lt;img src="{{ r.photos[0] }}{% if r.photos[0] contains '?' %}&amp;{% else %}?{% endif %}width=600" alt="Customer photo from {{ r.name | escape }}" loading="lazy">
+      {%- if r.photos.size > 1 -%}&lt;span class="sr-more-ph">+{{ r.photos.size | minus: 1 }}&lt;/span>{%- endif -%}
+    &lt;/button>
+    {%- endif -%}
+    &lt;div class="sr-in">
+      &lt;div class="sr-name">&lt;b>{{ r.name | escape }}&lt;/b>{%- if r.verified -%}&lt;span class="sr-ver">&lt;svg viewBox="0 0 24 24">&lt;circle cx="12" cy="12" r="11" fill="#111"/>&lt;path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>&lt;/svg>Verified&lt;/span>{%- endif -%}&lt;/div>
+      &lt;span class="sr-st">{%- for i in (1..5) -%}{%- if r.rating >= i -%}{{ star_on }}{%- else -%}{{ star_off }}{%- endif -%}{%- endfor -%}&lt;/span>
+      {%- if r.title != blank -%}&lt;p class="sr-t">{{ r.title | escape }}&lt;/p>{%- endif -%}
+      &lt;p class="sr-body">{{ r.body | escape | newline_to_br }}&lt;/p>
+      {%- if r.variant != blank -%}&lt;div class="sr-it">Item type:&lt;span>{{ r.variant | escape }}&lt;/span>&lt;/div>{%- endif -%}
+    &lt;/div>
+  &lt;/div>
 {%- endfor -%}
 &lt;/div>
-{%- if rv.reviews.size > 5 -%}&lt;button type="button" class="sr-btn sr-more">Show more reviews&lt;/button>{%- endif -%}
+{%- if rv.reviews.size > 12 -%}&lt;button type="button" class="sr-btn sr-more">Show more reviews&lt;/button>{%- endif -%}
 {%- endif -%}
+&lt;div class="sr-box" hidden>&lt;img alt="Customer photo">&lt;button type="button" class="sr-prev" aria-label="Previous">&amp;#8249;&lt;/button>&lt;button type="button" class="sr-next" aria-label="Next">&amp;#8250;&lt;/button>&lt;button type="button" class="sr-close" aria-label="Close">&amp;#215;&lt;/button>&lt;/div>
 &lt;script>
 (function () {
   var API = '__APP_URL__';
   var root = document.getElementById('sr-reviews');
-  var f = root.querySelector('.sr-form'), msg = root.querySelector('.sr-msg');
+  var f = root.querySelector('.sr-form'), msg = root.querySelector('.sr-msg'), pics = [];
   root.querySelector('.sr-open').onclick = function () {
     f.hidden = !f.hidden;
     fetch(API + '/reviews/ping').catch(function () {});
   };
   var more = root.querySelector('.sr-more');
   if (more) more.onclick = function () { root.classList.add('sr-all'); };
+  // Photo viewer
+  var box = root.querySelector('.sr-box'), big = box.querySelector('img'), list = [], at = 0;
+  function show() { big.src = list[at]; }
+  root.querySelectorAll('.sr-ph').forEach(function (b) {
+    b.onclick = function () { list = b.getAttribute('data-photos').split(' '); at = 0; show(); box.hidden = false; };
+  });
+  box.querySelector('.sr-close').onclick = function () { box.hidden = true; };
+  box.querySelector('.sr-prev').onclick = function () { at = (at + list.length - 1) % list.length; show(); };
+  box.querySelector('.sr-next').onclick = function () { at = (at + 1) % list.length; show(); };
+  box.onclick = function (e) { if (e.target === box) box.hidden = true; };
+  // Make photos smaller before sending (max 1280px)
+  function shrink(file) {
+    return new Promise(function (ok) {
+      var img = new Image();
+      img.onload = function () {
+        var s = Math.min(1, 1280 / Math.max(img.width, img.height));
+        var c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        ok(c.toDataURL('image/jpeg', 0.82)); URL.revokeObjectURL(img.src);
+      };
+      img.onerror = function () { ok(null); };
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  root.querySelector('.sr-file').onchange = function (e) {
+    var files = Array.prototype.slice.call(e.target.files, 0, 3 - pics.length);
+    Promise.all(files.map(shrink)).then(function (r) {
+      pics = pics.concat(r.filter(Boolean)).slice(0, 3);
+      root.querySelector('.sr-pics').innerHTML = pics.map(function (p) { return '&lt;img src="' + p + '" alt="">'; }).join('');
+    });
+    e.target.value = '';
+  };
   f.onsubmit = function (e) {
     e.preventDefault();
     var d = new FormData(f), btn = f.querySelector('button[type=submit]');
     if (!d.get('rating')) { msg.textContent = 'Please choose a star rating.'; return; }
+    var vEl = document.querySelector('form[action*="/cart/add"] [name="id"]');
+    var variantId = (vEl &amp;&amp; vEl.value) || new URLSearchParams(location.search).get('variant') || '';
     btn.disabled = true; msg.textContent = 'Sending...';
     fetch(API + '/reviews/submit', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        shop: {{ shop.permanent_domain | json }}, productId: '{{ product.id }}',
+        shop: {{ shop.permanent_domain | json }}, productId: '{{ product.id }}', variantId: variantId,
         productTitle: {{ product.title | json }}, productHandle: {{ product.handle | json }},
-        rating: d.get('rating'), name: d.get('name'), title: d.get('title'), body: d.get('body'), website: d.get('website')
+        rating: d.get('rating'), name: d.get('name'), body: d.get('body'), orderNumber: d.get('orderNumber'),
+        photos: pics, website: d.get('website')
       })
     }).then(function (r) { return r.json(); }).then(function (r) {
       if (r.error) { msg.textContent = r.error; btn.disabled = false; return; }
-      f.innerHTML = '&lt;p class="sr-thanks">Thank you! Your review has been received' + (r.published ? ' and will appear on this page shortly.' : '. It will appear here once it is approved.') + '&lt;/p>';
+      f.innerHTML = '&lt;p style="margin:0">Thank you! Your review has been received' + (r.published ? ' and will appear on this page shortly.' : '. It will appear here once it is approved.') + '&lt;/p>';
     }).catch(function () { msg.textContent = 'Could not send. Please try again.'; btn.disabled = false; });
   };
 })();
@@ -621,7 +721,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
   };
   if (PAGE === 'reviews') {
     for (const c of document.querySelectorAll('#app > .card')) c.hidden = true;
-    revCard.hidden = false; revSetup.hidden = false;
+    revCard.hidden = false; revSetup.hidden = false; revImport.hidden = false;
     pageTitle.textContent = 'Product Reviews';
     pageSub.textContent = 'Approve, hide or delete the reviews customers write on your product pages.';
     let REV = [], RTAB = 'pending', APP_URL = '';
@@ -645,17 +745,18 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       const list = REV.filter(r => (RTAB === 'all' || r.status === RTAB) && (!q || [r.productTitle, r.name, r.title, r.body].join(' ').toLowerCase().includes(q)));
       revBody.innerHTML = list.map(r => `<tr>
         <td>${esc(String(r.createdAt).slice(0, 10))}</td>
-        <td style="white-space:normal;min-width:140px">${esc(r.productTitle || 'Product ' + r.productId)}</td>
+        <td style="white-space:normal;min-width:140px">${esc(r.productTitle || 'Product ' + r.productId)}${r.variant ? '<div class="muted">Item type: ' + esc(r.variant) + '</div>' : ''}</td>
         <td>${stars(Number(r.rating))}</td>
-        <td>${esc(r.name)}</td>
+        <td>${esc(r.name)}<div><span class="pill ${r.verified ? 'on' : 'off'} btn" data-id="${r.id}" data-a="${r.verified ? 'unverify' : 'verify'}" title="Click to change" style="margin-top:4px">${r.verified ? 'Verified' : 'Not verified'}</span></div></td>
         <td style="white-space:normal;min-width:260px">${r.title ? '<b>' + esc(r.title) + '</b><br>' : ''}${esc(r.body)}</td>
+        <td>${(r.photos || []).map(p => p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener"><img src="${esc(p.url)}${p.url.includes('?') ? '&' : '?'}width=120" style="width:48px;height:48px;object-fit:cover;border-radius:6px;margin-right:4px" alt=""></a>` : `<span class="muted" style="font-size:12px">${p.failed ? 'photo failed' : 'processing…'}</span>`).join('') || '<span class="muted">-</span>'}</td>
         <td><span class="pill ${stCls[r.status]}">${stText[r.status] || esc(r.status)}</span></td>
         <td><div class="row" style="gap:6px;flex-wrap:nowrap">
           ${r.status !== 'published' ? `<button data-id="${r.id}" data-a="publish">Publish</button>` : ''}
           ${r.status !== 'hidden' ? `<button class="secondary" data-id="${r.id}" data-a="hide">Hide</button>` : ''}
           <button class="secondary" data-id="${r.id}" data-a="delete" style="color:var(--bad)">Delete</button></div></td>
-      </tr>`).join('') || `<tr><td colspan="7" class="muted">${RTAB === 'pending' ? 'No reviews waiting for approval.' : 'No reviews here yet.'}</td></tr>`;
-      revBody.querySelectorAll('button[data-id]').forEach(b => b.onclick = async () => {
+      </tr>`).join('') || `<tr><td colspan="8" class="muted">${RTAB === 'pending' ? 'No reviews waiting for approval.' : 'No reviews here yet.'}</td></tr>`;
+      revBody.querySelectorAll('[data-id]').forEach(b => b.onclick = async () => {
         if (b.dataset.a === 'delete' && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sure? Delete'; return; }
         revMsg.textContent = ''; b.disabled = true; b.textContent = '...';
         const r = await api('/api/reviews/' + b.dataset.id, { method: 'POST', body: JSON.stringify({ action: b.dataset.a }) });
@@ -666,6 +767,56 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     revSearch.oninput = renderReviews;
     revAuto.onchange = async () => { await api('/api/reviews-settings', { method: 'POST', body: JSON.stringify({ autoPublish: revAuto.checked }) }); };
     const copy = (ta, m) => () => { ta.select(); navigator.clipboard?.writeText(ta.value).catch(() => document.execCommand('copy')); m.textContent = 'Copied!'; setTimeout(() => m.textContent = '', 2000); };
+    let RIM = [];
+    const NONE = '(none)';
+    rimSample.onclick = e => {
+      e.preventDefault();
+      const csv = 'product,rating,name,title,review,date,photos,item type,verified\nhttps://your-store.com/products/your-product,5,Ayesha H.,,"Hair fall kam ho gaya, zaroor try karein",25/11/2026,https://example.com/photo1.jpg,1 liter,yes\nyour-product-handle,4,Ali,,Delivery fast thi,2026-11-20,,2 liters,no\n';
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'reviews-sample.csv'; a.click();
+    };
+    rimFile.onchange = async () => {
+      const f = rimFile.files[0]; if (!f) return;
+      rimOut.hidden = false; rimOut.textContent = 'Reading file...'; rimCols.hidden = true;
+      try {
+        if (window.XLSX) {
+          const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+          RIM = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: false });
+        } else if (/\.csv$/i.test(f.name)) RIM = parseCsv(await f.text());
+        else throw new Error('Excel reader did not load. Save the file as CSV and try again.');
+      } catch (e) { rimOut.textContent = 'Could not read file: ' + e.message; return; }
+      if (!RIM.length) { rimOut.textContent = 'No rows found in file.'; return; }
+      const cols = Object.keys(RIM[0]);
+      const pick = (re, skip) => cols.find(c => re.test(c) && !(skip && skip.test(c))) || NONE;
+      const guess = {
+        rimProduct: pick(/handle/i) !== NONE ? pick(/handle/i) : pick(/product.*(url|link)|^url$|^link$/i) !== NONE ? pick(/product.*(url|link)|^url$|^link$/i) : pick(/product/i),
+        rimRating: pick(/rating|stars?|score/i),
+        rimName: pick(/author|reviewer.?name|^name$|customer|nick/i, /product|email/i),
+        rimTitle: pick(/title|headline|subject/i, /product/i),
+        rimBody: pick(/^body$|review.?(text|body|content)?$|comment|content|^text$|message/i, /title|date|rating|name|id$/i),
+        rimDate: pick(/date|created|time/i),
+        rimPhotos: pick(/photo|image|picture|media|img/i),
+        rimVariant: pick(/variant|item.?type|option|size/i),
+        rimVerified: pick(/verified/i),
+      };
+      for (const [id, v] of Object.entries(guess)) {
+        const sel = document.getElementById(id);
+        sel.innerHTML = [NONE, ...cols].map(c => `<option>${esc(c)}</option>`).join('');
+        sel.value = v;
+      }
+      rimCols.hidden = false;
+      rimOut.textContent = `${RIM.length} reviews found. Check that each column is right, then click "Upload reviews".`;
+    };
+    rimBtn.onclick = async () => {
+      const col = (r, id) => { const c = document.getElementById(id).value; return c === NONE ? '' : r[c]; };
+      if (rimProduct.value === NONE || rimRating.value === NONE || rimBody.value === NONE) { rimOut.textContent = 'Please choose the Product, Rating and Review columns.'; return; }
+      const rows = RIM.map(r => ({ product: col(r, 'rimProduct'), rating: col(r, 'rimRating'), name: col(r, 'rimName'), title: col(r, 'rimTitle'), body: col(r, 'rimBody'), date: col(r, 'rimDate'), photos: col(r, 'rimPhotos'), variant: col(r, 'rimVariant'), verified: col(r, 'rimVerified') }));
+      rimBtn.disabled = true; rimOut.textContent = `Uploading ${rows.length} reviews... (this can take a minute)`;
+      const r = await api('/api/reviews-import', { method: 'POST', body: JSON.stringify({ rows, publish: rimPublish.checked }) });
+      rimBtn.disabled = false;
+      rimOut.textContent = r.error ? 'Error: ' + r.error :
+        `Done. ${r.added} reviews added for ${r.products} products${rimPublish.checked ? ' and published on the store' : ' (waiting in Pending)'}. ${r.skipped} rows skipped.` + (r.problems.length ? '\n\n' + r.problems.join('\n') : '');
+      if (!r.error) { RTAB = rimPublish.checked ? 'published' : 'pending'; loadReviews(); }
+    };
     copyMain.onclick = copy(snipMain, copyMainMsg);
     copyStars.onclick = copy(snipStars, copyStarsMsg);
     loadReviews();
