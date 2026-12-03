@@ -442,8 +442,8 @@ app.post('/api/ads/costs', requireShop, async (req, res) => {
   const next = { ...old };
   const b = req.body || {};
   if (b.fees) next.fees = { delivery: num(b.fees.delivery), ret: num(b.fees.ret), codPct: Math.min(100, num(b.fees.codPct)) };
-  if (b.productId != null) {
-    const id = String(b.productId).replace(/\D/g, '');
+  if (b.productId != null || b.variantId != null) {
+    const id = b.variantId != null ? (String(b.variantId).replace(/\D/g, '') ? 'v:' + String(b.variantId).replace(/\D/g, '') : '') : String(b.productId).replace(/\D/g, '');
     if (!id) return res.status(400).json({ error: 'Invalid product' });
     const costs = { ...(old.costs || {}) };
     if (num(b.cost) > 0) costs[id] = num(b.cost); else delete costs[id];

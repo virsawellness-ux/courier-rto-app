@@ -298,7 +298,7 @@
     </div>
     <div class="card" id="adsProfit" hidden>
       <div class="card-h"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span><h2>Profit by product</h2></div>
-      <p class="desc"><b>Net profit</b> = delivered sales − product cost − ad cost − courier charges. Only <b>delivered</b> orders bring money; returned pieces come back to stock, but their courier charge is a loss. <b>Cost per piece</b> comes from Shopify "Cost per item" (product page). Type a number to change it here.</p>
+      <p class="desc"><b>Net profit</b> = delivered sales − product cost − ad cost − courier charges. Only <b>delivered</b> orders bring money; returned pieces come back to stock, but their courier charge is a loss. <b>Cost per piece</b> is the real cost of each size from Shopify "Cost per item" (no averages). Type a number to change it here.</p>
       <div id="costWarn" class="err" style="margin:0 0 8px 40px;font-size:13px"></div>
       <div class="scroll" style="max-height:560px;overflow:auto"><table><thead><tr><th>Product</th><th>Delivered pieces</th><th>Delivered sales</th><th>Cost per piece</th><th>Product cost</th><th>Ad cost</th><th>Courier charges</th><th>Net profit</th><th>Profit / delivered order</th><th>Margin</th></tr></thead><tbody id="profitBody"></tbody></table></div>
     </div>
@@ -956,7 +956,8 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       pProfitSub.textContent = t.margin != null ? `${t.margin}% of delivered sales` : '';
       pCostSub.textContent = t.costMissing ? `${t.costMissing} product(s) have no cost yet` : 'sourcing of delivered pieces';
       pCostSub.className = t.costMissing ? 'err' : 'muted';
-      costWarn.textContent = r.costError || (t.costMissing ? `${t.costMissing} product(s) have no cost per piece, so their profit looks too high. Type the cost in the table below.` : '');
+      const miss = r.products.filter(p => p.costMissing);
+      costWarn.innerHTML = r.costError ? esc(r.costError) : miss.length ? `No cost in Shopify for: <b>${miss.map(p => esc(p.title) + (p.breakdown || []).filter(b => b.cost == null).map(b => /^default title$/i.test(b.variant) ? '' : ' (' + esc(b.variant) + ')').join('')).join(', ')}</b>. Add "Cost per item" on the product page in Shopify (every variant), Save, then click Refresh here. Or type the cost in the table below.` : '';
       aSpend.textContent = money(t.spend, r.adCurrency); aSpendSub.textContent = `${r.ads.length} ads with spend`;
       aOrders.textContent = t.orders.toLocaleString(); aOrdersSub.textContent = `${t.pending} on the way · ${t.cancelled} cancelled`;
       aDel.textContent = t.delivered.toLocaleString(); aDelSub.textContent = (t.deliveryRate != null ? t.deliveryRate + '% delivery rate · ' : '') + money(t.deliveredSales, cur);
@@ -966,17 +967,27 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     }
     function renderProfit() {
       const q = adsSearch.value.trim().toLowerCase(), cur = AD.shopCurrency || AD.adCurrency;
-      profitBody.innerHTML = AD.products.filter(p => !q || p.title.toLowerCase().includes(q)).sort((a, b) => b.profit - a.profit).map(p => `<tr${p.id ? '' : ' style="background:var(--warn-soft)"'}>
-        <td style="white-space:normal;min-width:180px"><b>${esc(p.title)}</b></td>
+      // Cost box for one size / variant: the real cost (yours, else Shopify "Cost per item"), never an average
+      const costBox = b => `<input type="number" min="0" data-cost="${b.id}" value="${b.costFrom === 'you' ? b.cost : ''}" placeholder="${b.shopifyCost != null ? Math.round(b.shopifyCost).toLocaleString() + ' (Shopify)' : 'Not set'}" style="width:140px${b.cost == null ? ';border-color:var(--bad)' : ''}" />`;
+      const rows = [];
+      for (const p of AD.products.filter(p => !q || p.title.toLowerCase().includes(q)).sort((a, b) => (b.costMissing - a.costMissing) || (b.profit - a.profit))) {
+        const br = p.breakdown || [];
+        const many = br.length > 1;
+        rows.push(`<tr${p.id ? '' : ' style="background:var(--warn-soft)"'}>
+        <td style="white-space:normal;min-width:180px"><b>${esc(p.title)}</b>${br.length === 1 && !/^default title$/i.test(br[0].variant) ? `<div class="muted" style="font-size:12px">${esc(br[0].variant)}</div>` : ''}</td>
         <td>${p.deliveredQty}</td><td>${money(p.deliveredSales, cur)}</td>
-        <td>${p.id ? `<input type="number" min="0" data-cost="${p.id}" value="${p.costFrom === 'you' ? p.unitCost : ''}" placeholder="${p.costFrom === 'shopify' ? Math.round(p.unitCost) + ' (Shopify)' : 'Not set'}" style="width:140px${p.costMissing ? ';border-color:var(--bad)' : ''}" />` : '-'}</td>
+        <td>${br.length === 1 ? costBox(br[0]) : many ? '<span class="muted">By size, see below</span>' : '-'}</td>
         <td>${money(p.productCost, cur)}</td><td>${p.spend ? money(p.spend, AD.adCurrency) : '<span class="muted">no ads</span>'}</td><td>${money(p.courierCost, cur)}</td>
         <td class="${p.profit < 0 ? 'ret' : 'del'}"><span class="chip">${money(p.profit, cur)}</span></td>
-        <td>${money(p.profitPerDelivered, cur)}</td><td>${p.margin == null ? '-' : p.margin + '%'}</td></tr>`).join('')
-        || '<tr><td colspan="10" class="muted">No data in these dates</td></tr>';
+        <td>${money(p.profitPerDelivered, cur)}</td><td>${p.margin == null ? '-' : p.margin + '%'}</td></tr>`);
+        if (many) for (const b of br) rows.push(`<tr style="background:var(--soft)">
+        <td style="padding-left:28px;white-space:normal">↳ ${esc(b.variant)}</td><td>${b.qty}</td><td>${money(b.sales, cur)}</td>
+        <td>${costBox(b)}</td><td>${b.productCost == null ? '<span class="err">cost missing</span>' : money(b.productCost, cur)}</td><td colspan="5"></td></tr>`);
+      }
+      profitBody.innerHTML = rows.join('') || '<tr><td colspan="10" class="muted">No data in these dates</td></tr>';
       profitBody.querySelectorAll('[data-cost]').forEach(i => i.onchange = async () => {
         i.disabled = true; adsMsg.textContent = 'Saving cost...';
-        const r = await api('/api/ads/costs', { method: 'POST', body: JSON.stringify({ productId: i.dataset.cost, cost: i.value }) });
+        const r = await api('/api/ads/costs', { method: 'POST', body: JSON.stringify({ variantId: i.dataset.cost, cost: i.value }) });
         if (r.error) { adsWarn.textContent = r.error; i.disabled = false; return; }
         loadAds();
       });

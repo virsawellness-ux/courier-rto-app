@@ -159,7 +159,8 @@ async function shopifyByProduct(from, to) {
         if (del) {
           p.deliveredSales += amt; p.deliveredQty += li.quantity;
           const v = li.variant?.id?.split('/').pop() || '';
-          p.variants[v] = (p.variants[v] || 0) + li.quantity;
+          p.variants[v] ||= { qty: 0, sales: 0 };
+          p.variants[v].qty += li.quantity; p.variants[v].sales += amt;
         }
         else if (!ret && !cancelled) p.pendingSales += amt;
         if (!seen.has(id)) {
@@ -181,23 +182,25 @@ const r2 = (x) => Math.round(x * 100) / 100;
 // Shopify "Cost per item" of every variant -> Map(variantId -> cost). Empty map if Shopify does not allow it.
 async function variantCosts() {
   const out = new Map();
+  const titles = new Map();
   let after = null, n = 0;
   try {
     do {
       const d = await gql(
-        `query($after:String){ productVariants(first:250, after:$after){ pageInfo{ hasNextPage endCursor } nodes{ id inventoryItem{ unitCost{ amount } } } } }`,
+        `query($after:String){ productVariants(first:250, after:$after){ pageInfo{ hasNextPage endCursor } nodes{ id title inventoryItem{ unitCost{ amount } } } } }`,
         { after }
       );
       for (const v of d.productVariants.nodes) {
+        titles.set(v.id.split('/').pop(), v.title);
         const c = v.inventoryItem?.unitCost?.amount;
         if (c != null && Number(c) > 0) out.set(v.id.split('/').pop(), Number(c));
       }
       n += d.productVariants.nodes.length;
       after = d.productVariants.pageInfo.hasNextPage ? d.productVariants.pageInfo.endCursor : null;
     } while (after && n < 50000);
-    return { costs: out, error: '' };
+    return { costs: out, titles, error: '' };
   } catch (e) {
-    return { costs: out, error: /access|scope|permission/i.test(e.message) ? 'Shopify did not allow reading "Cost per item". Type the cost per piece in the table instead.' : e.message.slice(0, 200) };
+    return { costs: out, titles, error: /access|scope|permission/i.test(e.message) ? 'Shopify did not allow reading "Cost per item". Type the cost per piece in the table instead.' : e.message.slice(0, 200) };
   }
 }
 
@@ -257,7 +260,7 @@ async function fetchRaw(settings, from, to) {
   const products = { list, byId: new Map(list.map((p) => [p.id, p])), byHandle: new Map(list.map((p) => [p.handle.toLowerCase(), p])) };
   const { byP, currency: shopCurrency, totals: orderTotals } = await shopifyByProduct(since, until);
   const vc = await variantCosts();
-  return { since, until, accounts, rows, list, products, byP, shopCurrency, variantCosts: vc.costs, costError: vc.error, orderTotals };
+  return { since, until, accounts, rows, list, products, byP, shopCurrency, variantCosts: vc.costs, variantTitles: vc.titles, costError: vc.error, orderTotals };
 }
 
 function compute(raw, links, settings = {}) {
@@ -299,16 +302,21 @@ function compute(raw, links, settings = {}) {
     x.costPerDelivered = x.delivered && x.spend ? x.spend / x.delivered : null;
     x.metaRoas = x.spend ? x.metaValue / x.spend : null;
     // Profit = delivered sales - product cost (delivered pieces) - ad spend - courier charges - COD fee
-    const own = Number(manual[x.id]);
-    const shopCosts = Object.keys(x.variants).map((v) => raw.variantCosts?.get(v)).filter((c) => c != null);
-    x.unitCost = own > 0 ? own : shopCosts.length ? shopCosts.reduce((a, b) => a + b, 0) / shopCosts.length : null;
-    x.costFrom = own > 0 ? 'you' : shopCosts.length ? 'shopify' : '';
+    // Each size / variant uses its OWN cost (no averages): your typed cost for that variant, else Shopify "Cost per item"
     let missing = false;
     x.productCost = 0;
-    for (const [v, q] of Object.entries(x.variants)) {
-      const c = own > 0 ? own : raw.variantCosts?.get(v) ?? x.unitCost;
-      if (c == null) missing = true; else x.productCost += c * q;
+    x.breakdown = [];
+    for (const [v, d] of Object.entries(x.variants)) {
+      const mine = Number(manual['v:' + v]) || Number(manual[x.id]) || 0;
+      const shop = raw.variantCosts?.get(v);
+      const cost = mine > 0 ? mine : shop ?? null;
+      if (cost == null) missing = true; else x.productCost += cost * d.qty;
+      x.breakdown.push({ id: v, variant: raw.variantTitles?.get(v) || 'Other variant', qty: d.qty, sales: r2(d.sales), cost, costFrom: mine > 0 ? 'you' : shop != null ? 'shopify' : '', shopifyCost: shop ?? null, productCost: cost == null ? null : r2(cost * d.qty) });
     }
+    x.breakdown.sort((a, b) => b.qty - a.qty);
+    const single = x.breakdown.length === 1 ? x.breakdown[0] : null;
+    x.unitCost = single ? single.cost : null;
+    x.costFrom = single ? single.costFrom : '';
     x.costMissing = Boolean(x.id) && missing && x.deliveredQty > 0;
     x.courierCost = x.delShare * fees.delivery + x.retShare * fees.ret + x.deliveredSales * fees.codPct / 100;
     x.profit = x.deliveredSales - x.productCost - x.spend - x.courierCost;
