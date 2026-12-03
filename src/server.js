@@ -8,6 +8,7 @@ import { runSync, runImport, getState, dropState } from './sync.js';
 import { trackAny } from './couriers.js';
 import { shopName, productReport, gql, orderCheck, ordersBeforeStart } from './shopify.js';
 import { initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
+import { adsReport, checkAccounts, cleanAccounts, clearAdsCache } from './ads.js';
 import { productInfo, syncProduct, allProducts, uploadPhoto, photosFromUrls, resolvePhotos, deletePhotos, orderHasProduct, NS as REVIEWS_NS } from './reviews.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -133,7 +134,7 @@ async function requireShop(req, res, next) {
 const page = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
 const privacy = fs.readFileSync(path.join(__dirname, 'public', 'privacy.html'), 'utf8');
 
-const PAGES = { '/': 'home', '/delivered': 'delivered', '/returned': 'returned', '/reviews': 'reviews', '/settings': 'settings' };
+const PAGES = { '/': 'home', '/delivered': 'delivered', '/returned': 'returned', '/reviews': 'reviews', '/ads': 'ads', '/settings': 'settings' };
 app.get(Object.keys(PAGES), (req, res) => {
   const shop = isShop(req.query.shop) ? req.query.shop : '';
   res.setHeader('Content-Security-Policy', `frame-ancestors ${shop ? 'https://' + shop : 'https://*.myshopify.com'} https://admin.shopify.com;`);
@@ -403,6 +404,67 @@ app.post('/api/reviews-settings', requireShop, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- Meta ads (read only) ----------
+async function saveAds(req, ads, clear = true) {
+  const rec = await getShop(req.ctx.shop);
+  const settings = { ...(rec.settings || {}), ads };
+  await saveShop(req.ctx.shop, { ...rec, settings, shop: undefined, active: undefined });
+  req.ctx.settings = mergeSettings(settings);
+  if (clear) clearAdsCache();
+}
+
+app.get('/api/ads/settings', requireShop, (req, res) => {
+  const a = req.ctx.settings.ads || {};
+  res.json({ hasToken: Boolean(a.token), accounts: (a.accounts || []).join(', '), accountNames: a.accountNames || [] });
+});
+
+app.post('/api/ads/settings', requireShop, async (req, res) => {
+  try {
+    const old = req.ctx.settings.ads || {};
+    if (req.body?.disconnect) { await saveAds(req, { links: old.links || {} }); return res.json({ ok: true }); }
+    const token = String(req.body?.token || '').trim().slice(0, 1000) || old.token || '';
+    const accounts = cleanAccounts(req.body?.accounts);
+    const accountNames = await checkAccounts(token, accounts);
+    await saveAds(req, { ...old, token, accounts, accountNames });
+    res.json({ ok: true, accountNames });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+app.get('/api/ads/report', requireShop, async (req, res) => {
+  try { res.json(await adsReport(String(req.query.from || ''), String(req.query.to || ''), req.query.refresh === '1')); }
+  catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+// Profit settings: courier charges, and cost per piece typed for a product (overrides Shopify "Cost per item")
+app.post('/api/ads/costs', requireShop, async (req, res) => {
+  const old = req.ctx.settings.ads || {};
+  const num = (v) => Math.max(0, Math.min(1e9, Number(String(v ?? '').replace(/[^\d.]/g, '')) || 0));
+  const next = { ...old };
+  const b = req.body || {};
+  if (b.fees) next.fees = { delivery: num(b.fees.delivery), ret: num(b.fees.ret), codPct: Math.min(100, num(b.fees.codPct)) };
+  if (b.productId != null) {
+    const id = String(b.productId).replace(/\D/g, '');
+    if (!id) return res.status(400).json({ error: 'Invalid product' });
+    const costs = { ...(old.costs || {}) };
+    if (num(b.cost) > 0) costs[id] = num(b.cost); else delete costs[id];
+    next.costs = costs;
+  }
+  await saveAds(req, next, false);
+  res.json({ ok: true });
+});
+
+// Link an ad or a whole campaign to a product. productId '' = automatic, 'none' = not a product ad
+app.post('/api/ads/link', requireShop, async (req, res) => {
+  const key = String(req.body?.key || '');
+  if (!/^(ad|campaign):\d+$/.test(key)) return res.status(400).json({ error: 'Invalid ad' });
+  const pid = String(req.body?.productId || '').replace(/[^\dnoe]/g, '');
+  const old = req.ctx.settings.ads || {};
+  const links = { ...(old.links || {}) };
+  if (pid === '' ) delete links[key]; else if (pid === 'none' || /^\d+$/.test(pid)) links[key] = pid; else return res.status(400).json({ error: 'Invalid product' });
+  await saveAds(req, { ...old, links }, false);
+  res.json({ ok: true });
+});
+
 app.post('/api/run', requireShop, async (_req, res) => res.json(await runSync()));
 
 app.post('/api/import', requireShop, async (req, res) => {
@@ -435,6 +497,7 @@ app.get('/api/order-check', requireShop, async (req, res) => {
 // Settings: courier keys are never sent back to the browser, only whether they are saved
 app.get('/api/settings', requireShop, (req, res) => {
   const s = structuredClone(req.ctx.settings);
+  delete s.ads; // Meta token stays on the server
   for (const [k, c] of Object.entries(s.couriers)) {
     c.saved = {};
     for (const f of SECRET_FIELDS) { c.saved[f] = Boolean(c[f]); c[f] = ''; }
@@ -472,6 +535,7 @@ app.post('/api/settings', requireShop, async (req, res) => {
       returnKeywords: String(b.returnKeywords ?? DEFAULT_SETTINGS.returnKeywords).slice(0, 500),
       couriers: {},
       reviews: cur.reviews || {},
+      ads: cur.ads || {},
     };
     for (const k of Object.keys(COURIER_INFO)) {
       const old = cur.couriers[k];

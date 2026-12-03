@@ -1,0 +1,326 @@
+// Meta (Facebook / Instagram) ads -> per product: ad spend, orders, delivered, returned, real ROAS.
+// Read only: uses the official Meta Marketing API with a token the merchant pastes (permission ads_read).
+// Nothing is ever changed in the ad account.
+import { config, current } from './config.js';
+import { gql, inRange } from './shopify.js';
+import { allProducts } from './reviews.js';
+
+const GRAPH = `https://graph.facebook.com/${process.env.META_API_VERSION || 'v25.0'}`;
+
+// "act_123", "123", "https://adsmanager...act=123" -> "act_123"
+export function cleanAccounts(v) {
+  return [...new Set(String(v || '').split(/[\s,;]+/).map((x) => (/(\d{5,})/.exec(x) || [])[1]).filter(Boolean))].slice(0, 10).map((x) => 'act_' + x);
+}
+
+function friendly(err) {
+  const e = err?.error || err || {};
+  if (e.code === 190) return 'Meta token is expired or wrong. Make a new token and paste it again.';
+  if (e.code === 200 || e.code === 10 || /permission/i.test(e.message || '')) return 'This token cannot read this ad account. Give the system user access to the ad account and tick "ads_read" when making the token.';
+  if (e.code === 100 && /does not exist|Unsupported get request/i.test(e.message || '')) return 'Ad account not found. Check the ad account ID (Ads Manager > account dropdown, the number).';
+  if (e.code === 4 || e.code === 17 || e.code === 613 || e.code === 80004) return 'Meta says too many requests right now. Wait a few minutes and try again.';
+  return `Meta error: ${e.message || JSON.stringify(e).slice(0, 200)}`;
+}
+
+async function graph(pathOrUrl, params = {}, token) {
+  const url = new URL(pathOrUrl.startsWith('http') ? pathOrUrl : `${GRAPH}/${pathOrUrl}`);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+  if (!url.searchParams.has('access_token')) url.searchParams.set('access_token', token);
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && !body.error) return body;
+    if (attempt < 2 && [1, 2, 4, 17, 80004].includes(body.error?.code)) { await new Promise((r) => setTimeout(r, 3000 * (attempt + 1))); continue; }
+    const err = new Error(friendly(body));
+    err.meta = body.error;
+    throw err;
+  }
+}
+
+async function graphAll(path, params, token, max = 5000) {
+  const out = [];
+  let page = await graph(path, params, token);
+  for (;;) {
+    out.push(...(page.data || []));
+    if (!page.paging?.next || out.length >= max) break;
+    page = await graph(page.paging.next, {}, token);
+  }
+  return out;
+}
+
+// Check a token + accounts. -> [{ id, name, currency }]
+export async function checkAccounts(token, accounts) {
+  if (!token) throw new Error('Paste the Meta access token first.');
+  if (!accounts.length) throw new Error('Enter your ad account ID (the number from Ads Manager).');
+  const out = [];
+  for (const id of accounts) {
+    const a = await graph(id, { fields: 'name,currency,account_status' }, token);
+    out.push({ id, name: a.name || id, currency: a.currency || '' });
+  }
+  return out;
+}
+
+const PURCHASE = ['omni_purchase', 'purchase', 'offsite_conversion.fb_pixel_purchase', 'onsite_web_purchase'];
+const pick = (list) => {
+  const m = new Map((list || []).map((a) => [a.action_type, Number(a.value) || 0]));
+  for (const k of PURCHASE) if (m.has(k)) return m.get(k);
+  return 0;
+};
+
+// Links in an ad: landing page URL(s) + URL parameters
+function adLinks(ad) {
+  const c = ad.creative || {};
+  const s = c.object_story_spec || {};
+  const links = [
+    c.link_url, c.object_url, c.url_tags,
+    s.link_data?.link, s.video_data?.call_to_action?.value?.link, s.template_data?.link,
+    ...(s.link_data?.child_attachments || []).map((x) => x.link),
+    ...(c.asset_feed_spec?.link_urls || []).flatMap((x) => [x.website_url, x.display_url]),
+  ];
+  return links.filter(Boolean).map(String);
+}
+
+async function adDetails(ids, token) {
+  const out = new Map();
+  const rich = 'name,adset{name},campaign{id,name},creative{object_story_spec,asset_feed_spec,url_tags,link_url,object_url}';
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    let d;
+    try { d = await graph('', { ids: chunk.join(','), fields: rich }, token); }
+    catch { d = await graph('', { ids: chunk.join(','), fields: 'name,adset{name},campaign{id,name},creative{object_story_spec,url_tags}' }, token).catch(() => ({})); }
+    for (const [id, ad] of Object.entries(d || {})) out.set(id, ad);
+  }
+  return out;
+}
+
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9؀-ۿ]+/g, ' ').trim();
+
+// Which product an ad is for: your own link > campaign link > product link in the ad > product name in the ad/campaign name
+function matchProduct(ad, links, products) {
+  const own = links[`ad:${ad.id}`];
+  if (own) return own === 'none' ? { id: 'none', by: 'you' } : { id: own, by: 'you' };
+  const camp = links[`campaign:${ad.campaignId}`];
+  if (camp) return camp === 'none' ? { id: 'none', by: 'campaign' } : { id: camp, by: 'campaign' };
+  for (const l of ad.links) {
+    const h = (/\/products\/([^/?#&\s]+)/i.exec(l) || [])[1];
+    if (h) { const p = products.byHandle.get(decodeURIComponent(h).toLowerCase()); if (p) return { id: p.id, by: 'link' }; }
+  }
+  const names = ` ${norm(ad.name)} | ${norm(ad.adset)} | ${norm(ad.campaign)} `;
+  let best = null;
+  for (const p of products.list) {
+    const t = norm(p.title);
+    if (t.length >= 4 && names.includes(t) && (!best || t.length > norm(best.title).length)) best = p;
+  }
+  return best ? { id: best.id, by: 'name' } : null;
+}
+
+// Shopify orders in the date range, per product (from the start order onwards, like the rest of the app)
+async function shopifyByProduct(from, to) {
+  const parts = [];
+  if (from) parts.push(`created_at:>=${from}`);
+  if (to) parts.push(`created_at:<=${to}T23:59:59`);
+  const q = parts.join(' AND ');
+  const byP = new Map();
+  let currency = '';
+  let after = null, n = 0;
+  do {
+    const d = await gql(
+      `query($q:String!,$after:String){ orders(first:100, after:$after, query:$q, sortKey:CREATED_AT, reverse:true){
+        pageInfo{ hasNextPage endCursor }
+        nodes{ name tags cancelledAt fulfillments(first:3){ displayStatus }
+          lineItems(first:30){ nodes{ quantity product{ id } variant{ id } discountedTotalSet{ shopMoney{ amount currencyCode } } } } } } }`,
+      { q, after }
+    );
+    for (const o of d.orders.nodes) {
+      if (!inRange(o.name)) continue;
+      n++;
+      const ret = o.tags.includes(config.returnTag);
+      const del = !ret && (o.tags.includes(config.deliveredTag) || o.fulfillments.some((f) => f.displayStatus === 'DELIVERED'));
+      const cancelled = !ret && !del && Boolean(o.cancelledAt);
+      const seen = new Set();
+      const nProducts = new Set(o.lineItems.nodes.map((li) => li.product?.id).filter(Boolean)).size || 1;
+      for (const li of o.lineItems.nodes) {
+        const id = li.product?.id?.split('/').pop();
+        if (!id) continue;
+        const money = li.discountedTotalSet?.shopMoney || {};
+        currency ||= money.currencyCode || '';
+        const amt = Number(money.amount) || 0;
+        const p = byP.get(id) || { orders: 0, delivered: 0, returned: 0, cancelled: 0, pending: 0, qty: 0, sales: 0, deliveredSales: 0, pendingSales: 0, deliveredQty: 0, delShare: 0, retShare: 0, variants: {} };
+        p.qty += li.quantity; p.sales += amt;
+        if (del) {
+          p.deliveredSales += amt; p.deliveredQty += li.quantity;
+          const v = li.variant?.id?.split('/').pop() || '';
+          p.variants[v] = (p.variants[v] || 0) + li.quantity;
+        }
+        else if (!ret && !cancelled) p.pendingSales += amt;
+        if (!seen.has(id)) {
+          seen.add(id); p.orders++;
+          // Courier charge of an order with several products is shared between them
+          if (del) p.delShare += 1 / nProducts; else if (ret) p.retShare += 1 / nProducts;
+          if (del) p.delivered++; else if (ret) p.returned++; else if (cancelled) p.cancelled++; else p.pending++;
+        }
+        byP.set(id, p);
+      }
+    }
+    after = d.orders.pageInfo.hasNextPage ? d.orders.pageInfo.endCursor : null;
+  } while (after && n < 20000);
+  return { byP, currency };
+}
+
+const r2 = (x) => Math.round(x * 100) / 100;
+
+// Shopify "Cost per item" of every variant -> Map(variantId -> cost). Empty map if Shopify does not allow it.
+async function variantCosts() {
+  const out = new Map();
+  let after = null, n = 0;
+  try {
+    do {
+      const d = await gql(
+        `query($after:String){ productVariants(first:250, after:$after){ pageInfo{ hasNextPage endCursor } nodes{ id inventoryItem{ unitCost{ amount } } } } }`,
+        { after }
+      );
+      for (const v of d.productVariants.nodes) {
+        const c = v.inventoryItem?.unitCost?.amount;
+        if (c != null && Number(c) > 0) out.set(v.id.split('/').pop(), Number(c));
+      }
+      n += d.productVariants.nodes.length;
+      after = d.productVariants.pageInfo.hasNextPage ? d.productVariants.pageInfo.endCursor : null;
+    } while (after && n < 50000);
+    return { costs: out, error: '' };
+  } catch (e) {
+    return { costs: out, error: /access|scope|permission/i.test(e.message) ? 'Shopify did not allow reading "Cost per item". Type the cost per piece in the table instead.' : e.message.slice(0, 200) };
+  }
+}
+
+export async function adsReport(from, to, refresh = false) {
+  const ads = current().settings.ads || {};
+  if (!ads.token || !ads.accounts?.length) return { connected: false };
+  const cache = current().cache;
+  cache.ads ||= new Map();
+  let hit = cache.ads.get(`${from}|${to}|`);
+  if (refresh || !hit || Date.now() - hit.at > 10 * 60 * 1000) {
+    const promise = fetchRaw(ads, from, to);
+    hit = { at: Date.now(), promise };
+    cache.ads.set(`${from}|${to}|`, hit);
+    promise.catch(() => cache.ads.delete(`${from}|${to}|`));
+  }
+  return compute(await hit.promise, ads.links || {}, ads);
+}
+
+export function clearAdsCache() { current().cache.ads?.clear(); }
+
+async function fetchRaw(settings, from, to) {
+  const today = new Date().toISOString().slice(0, 10);
+  const since = /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
+  const until = /^\d{4}-\d{2}-\d{2}$/.test(to) ? to : today;
+  const token = settings.token;
+
+  // 1. Ad spend per ad (Meta)
+  const rows = [];
+  const accounts = [];
+  for (const acc of settings.accounts) {
+    const info = await graph(acc, { fields: 'name,currency' }, token);
+    accounts.push({ id: acc, name: info.name, currency: info.currency });
+    const ins = await graphAll(`${acc}/insights`, {
+      level: 'ad', time_range: { since, until }, limit: '500',
+      fields: 'ad_id,ad_name,adset_name,campaign_id,campaign_name,spend,impressions,clicks,actions,action_values',
+    }, token);
+    for (const r of ins) {
+      rows.push({
+        id: r.ad_id, name: r.ad_name, adset: r.adset_name, campaignId: r.campaign_id, campaign: r.campaign_name, account: acc,
+        spend: Number(r.spend) || 0, impressions: Number(r.impressions) || 0, clicks: Number(r.clicks) || 0,
+        metaPurchases: pick(r.actions), metaValue: pick(r.action_values), links: [],
+      });
+    }
+  }
+  const details = await adDetails(rows.filter((r) => r.spend > 0).map((r) => r.id), token);
+  for (const r of rows) r.links = adLinks(details.get(r.id) || {});
+
+  // 2. Products + orders (Shopify)
+  const list = await allProducts();
+  const products = { list, byId: new Map(list.map((p) => [p.id, p])), byHandle: new Map(list.map((p) => [p.handle.toLowerCase(), p])) };
+  const { byP, currency: shopCurrency } = await shopifyByProduct(since, until);
+  const vc = await variantCosts();
+  return { since, until, accounts, rows, list, products, byP, shopCurrency, variantCosts: vc.costs, costError: vc.error };
+}
+
+function compute(raw, links, settings = {}) {
+  const manual = settings.costs || {};
+  const fees = { delivery: Number(settings.fees?.delivery) || 0, ret: Number(settings.fees?.ret) || 0, codPct: Number(settings.fees?.codPct) || 0 };
+  const { since, until, accounts, list, products, byP, shopCurrency } = raw;
+  const rows = raw.rows.map((r) => ({ ...r }));
+  // 3. Ad -> product
+  const per = new Map();
+  const blank = (id, title, handle) => ({ id, title, handle, spend: 0, ads: 0, metaPurchases: 0, metaValue: 0, orders: 0, delivered: 0, returned: 0, cancelled: 0, pending: 0, qty: 0, sales: 0, deliveredSales: 0, pendingSales: 0, deliveredQty: 0, delShare: 0, retShare: 0, variants: {} });
+  for (const r of rows) {
+    const m = matchProduct(r, links, products);
+    const p = m && m.id !== 'none' ? products.byId.get(m.id) : null;
+    r.productId = p ? p.id : m?.id === 'none' ? 'none' : '';
+    r.productTitle = p ? p.title : '';
+    r.matchedBy = p || m?.id === 'none' ? m.by : '';
+    const key = p ? p.id : '';
+    if (!per.has(key)) per.set(key, p ? blank(p.id, p.title, p.handle) : blank('', 'Ads not linked to a product', ''));
+    const x = per.get(key);
+    x.spend += r.spend; x.ads += r.spend > 0 ? 1 : 0; x.metaPurchases += r.metaPurchases; x.metaValue += r.metaValue;
+  }
+  for (const [id, s] of byP) {
+    const p = products.byId.get(id);
+    if (!per.has(id)) per.set(id, blank(id, p?.title || `Product ${id}`, p?.handle || ''));
+    Object.assign(per.get(id), s);
+  }
+
+  // 4. Numbers per product
+  const out = [];
+  for (const x of per.values()) {
+    if (!x.spend && !x.orders) continue;
+    const finished = x.delivered + x.returned;
+    x.deliveryRate = finished ? x.delivered / finished : null;
+    x.roas = x.spend ? x.sales / x.spend : null;
+    x.realRoas = x.spend ? x.deliveredSales / x.spend : null;
+    // If the parcels still on the way are delivered at this product's own delivery rate
+    x.expectedRoas = x.spend && x.deliveryRate != null ? (x.deliveredSales + x.pendingSales * x.deliveryRate) / x.spend : null;
+    x.costPerDelivered = x.delivered && x.spend ? x.spend / x.delivered : null;
+    x.metaRoas = x.spend ? x.metaValue / x.spend : null;
+    // Profit = delivered sales - product cost (delivered pieces) - ad spend - courier charges - COD fee
+    const own = Number(manual[x.id]);
+    const shopCosts = Object.keys(x.variants).map((v) => raw.variantCosts?.get(v)).filter((c) => c != null);
+    x.unitCost = own > 0 ? own : shopCosts.length ? shopCosts.reduce((a, b) => a + b, 0) / shopCosts.length : null;
+    x.costFrom = own > 0 ? 'you' : shopCosts.length ? 'shopify' : '';
+    let missing = false;
+    x.productCost = 0;
+    for (const [v, q] of Object.entries(x.variants)) {
+      const c = own > 0 ? own : raw.variantCosts?.get(v) ?? x.unitCost;
+      if (c == null) missing = true; else x.productCost += c * q;
+    }
+    x.costMissing = Boolean(x.id) && missing && x.deliveredQty > 0;
+    x.courierCost = x.delShare * fees.delivery + x.retShare * fees.ret + x.deliveredSales * fees.codPct / 100;
+    x.profit = x.deliveredSales - x.productCost - x.spend - x.courierCost;
+    x.profitPerDelivered = x.delivered ? x.profit / x.delivered : null;
+    x.margin = x.deliveredSales ? Math.round((x.profit / x.deliveredSales) * 1000) / 10 : null;
+    delete x.variants; delete x.delShare; delete x.retShare;
+    for (const k of ['unitCost', 'productCost', 'courierCost', 'profit', 'profitPerDelivered', 'spend', 'sales', 'deliveredSales', 'pendingSales', 'metaValue', 'roas', 'realRoas', 'expectedRoas', 'costPerDelivered', 'metaRoas']) if (x[k] != null) x[k] = r2(x[k]);
+    x.deliveryRate = x.deliveryRate == null ? null : Math.round(x.deliveryRate * 1000) / 10;
+    out.push(x);
+  }
+  out.sort((a, b) => b.spend - a.spend || b.orders - a.orders);
+
+  const sum = (k) => r2(out.reduce((s, x) => s + (x[k] || 0), 0));
+  const t = { spend: sum('spend'), orders: sum('orders'), delivered: sum('delivered'), returned: sum('returned'), pending: sum('pending'), cancelled: sum('cancelled'), sales: sum('sales'), deliveredSales: sum('deliveredSales'), pendingSales: sum('pendingSales'), metaValue: sum('metaValue'), productCost: sum('productCost'), courierCost: sum('courierCost'), profit: sum('profit') };
+  t.margin = t.deliveredSales ? Math.round((t.profit / t.deliveredSales) * 1000) / 10 : null;
+  t.costMissing = out.filter((x) => x.costMissing).length;
+  const fin = t.delivered + t.returned;
+  t.deliveryRate = fin ? Math.round((t.delivered / fin) * 1000) / 10 : null;
+  t.realRoas = t.spend ? r2(t.deliveredSales / t.spend) : null;
+  t.roas = t.spend ? r2(t.sales / t.spend) : null;
+  t.metaRoas = t.spend ? r2(t.metaValue / t.spend) : null;
+  t.expectedRoas = t.spend && fin ? r2((t.deliveredSales + t.pendingSales * (t.delivered / fin)) / t.spend) : null;
+
+  const adCurrency = [...new Set(accounts.map((a) => a.currency).filter(Boolean))].join(', ');
+  return {
+    connected: true, from: since, to: until, accounts, adCurrency, shopCurrency,
+    currencyWarning: adCurrency && shopCurrency && adCurrency !== shopCurrency ? `Ad account currency is ${adCurrency} but the store sells in ${shopCurrency}. ROAS will be wrong until both are the same.` : '',
+    totals: t, products: out, fees, costError: raw.costError || '',
+    ads: rows.filter((r) => r.spend > 0).sort((a, b) => b.spend - a.spend).map(({ links: l, ...r }) => ({ ...r, spend: r2(r.spend), link: l.find((x) => /^https?:/.test(x)) || '' })),
+    links,
+    productList: list.map((p) => ({ id: p.id, title: p.title })).sort((a, b) => a.title.localeCompare(b.title)),
+  };
+}

@@ -97,6 +97,7 @@
   <a href="/delivered">Delivered Products</a>
   <a href="/returned">Returned Products</a>
   <a href="/reviews">Reviews</a>
+  <a href="/ads">Ads ROAS</a>
   <a href="/settings">Settings</a>
 </ui-nav-menu>
 <main>
@@ -240,6 +241,82 @@
       <label class="chk"><input type="checkbox" id="revDate" /> <span>Show the review date on the store</span></label>
       <div id="revMsg" class="err"></div>
       <div class="scroll" style="max-height:600px;overflow:auto"><table><thead><tr><th>Date</th><th>Product</th><th>Rating</th><th>Name</th><th>Review</th><th>Photos</th><th>Status</th><th></th></tr></thead><tbody id="revBody"></tbody></table></div>
+    </div>
+    <details class="card" id="adsConnect" hidden>
+      <summary class="card-h"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span><h2>Connect Meta ad account</h2><span class="pill off" id="adsState" style="margin-left:8px">Not connected</span><svg class="chev" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <p class="muted" style="margin:0 0 10px">Read only: the app can only <b>see</b> spend and results. It can never change, pause or create ads.</p>
+      <ol style="margin:0 0 12px;padding-left:20px;line-height:1.8">
+        <li>Open <a href="https://developers.facebook.com/apps/creation/" target="_blank" rel="noopener">developers.facebook.com</a> &gt; <b>Create app</b> &gt; use case <b>Other</b> &gt; type <b>Business</b> &gt; pick your business. (Free, one time.)</li>
+        <li>Open <a href="https://business.facebook.com/settings/system-users" target="_blank" rel="noopener">Business Settings &gt; System users</a> &gt; <b>Add</b> (role Admin).</li>
+        <li>Click the system user &gt; <b>Assign assets</b> &gt; Ad accounts &gt; your ad account &gt; turn on <b>View performance</b>.</li>
+        <li>Click <b>Generate token</b> &gt; pick the app from step 1 &gt; expiry <b>Never</b> &gt; tick <b>ads_read</b> &gt; Generate &gt; Copy.</li>
+        <li>Paste the token below. Ad account ID = the number in Ads Manager (top left account menu), e.g. <code>1234567890</code>.</li>
+      </ol>
+      <div class="row">
+        <label>Access token <input id="adsToken" type="password" autocomplete="off" style="width:300px" placeholder="Paste token" /></label>
+        <label>Ad account ID(s) <input id="adsAcc" style="width:220px" placeholder="e.g. 1234567890" /></label>
+        <button type="button" id="adsSave">Connect</button>
+        <button type="button" class="secondary" id="adsOff" hidden>Disconnect</button>
+      </div>
+      <div id="adsSetMsg" class="muted" style="margin-top:8px"></div>
+    </details>
+    <div class="card" id="adsBar" hidden>
+      <div class="topbar">
+        <div class="row">
+          <select id="adsRange"><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30" selected>Last 30 days</option><option value="60">Last 60 days</option><option value="custom">Custom date</option></select>
+          <label id="adsCustom" hidden>From <input id="adsFrom" type="date" /> to <input id="adsTo" type="date" /></label>
+          <button type="button" id="adsGo">Show</button>
+          <button type="button" class="secondary" id="adsRefresh" title="Load fresh numbers from Meta and Shopify">Refresh</button>
+          <button type="button" class="secondary" id="adsCsv" hidden>Download CSV</button>
+        </div>
+        <span class="muted" id="adsMsg"></span>
+      </div>
+      <div id="adsWarn" class="err" style="margin-top:8px"></div>
+      <details style="margin-top:10px" id="feeBox"><summary class="muted" style="cursor:pointer">Courier charges for profit: <b id="feeSum">not set</b></summary>
+        <div class="row" style="margin-top:8px">
+          <label>Delivery charge per parcel <input id="feeDel" type="number" min="0" style="width:100px" placeholder="e.g. 250" /></label>
+          <label>Charge for a returned parcel <input id="feeRet" type="number" min="0" style="width:100px" placeholder="e.g. 350" /></label>
+          <label>COD / tax fee % of delivered sales <input id="feeCod" type="number" min="0" max="100" step="0.1" style="width:80px" placeholder="e.g. 4" /></label>
+          <button type="button" id="feeSave">Save</button>
+        </div>
+        <p class="muted" style="margin:6px 0 0;font-size:12px">An order with 2 products shares its courier charge between them.</p>
+      </details>
+    </div>
+    <div class="card stats" id="adsStats" hidden>
+      <div class="stat"><div class="k"><i style="background:var(--info)"></i>Ad spend</div><div class="v" id="aSpend">-</div><div class="muted" id="aSpendSub" style="font-size:12px"></div></div>
+      <div class="stat"><div class="k"><i style="background:#8a94a0"></i>Orders</div><div class="v" id="aOrders">-</div><div class="muted" id="aOrdersSub" style="font-size:12px"></div></div>
+      <div class="stat"><div class="k"><i style="background:var(--ok)"></i>Delivered</div><div class="v" id="aDel">-</div><div class="muted" id="aDelSub" style="font-size:12px"></div></div>
+      <div class="stat"><div class="k"><i style="background:var(--bad)"></i>Returned</div><div class="v" id="aRet">-</div><div class="muted" id="aRetSub" style="font-size:12px"></div></div>
+      <div class="stat"><div class="k"><i style="background:var(--dark)"></i>Real ROAS (all products)</div><div class="v" id="aRoas">-</div><div class="muted" id="aRoasSub" style="font-size:12px"></div></div>
+    </div>
+    <div class="card stats" id="adsProfitStats" hidden>
+      <div class="stat"><div class="k"><i style="background:var(--ok)"></i>Delivered sales</div><div class="v" id="pSales">-</div><div class="muted" style="font-size:12px">money from delivered orders</div></div>
+      <div class="stat"><div class="k"><i style="background:var(--warn)"></i>Product cost</div><div class="v" id="pCost">-</div><div class="muted" id="pCostSub" style="font-size:12px">sourcing of delivered pieces</div></div>
+      <div class="stat"><div class="k"><i style="background:var(--info)"></i>Ad cost</div><div class="v" id="pAds">-</div><div class="muted" style="font-size:12px">Meta ad spend</div></div>
+      <div class="stat"><div class="k"><i style="background:#8a94a0"></i>Courier charges</div><div class="v" id="pCour">-</div><div class="muted" id="pCourSub" style="font-size:12px">delivery + returns + COD fee</div></div>
+      <div class="stat"><div class="k"><i style="background:var(--dark)"></i>Net profit</div><div class="v" id="pProfit">-</div><div class="muted" id="pProfitSub" style="font-size:12px"></div></div>
+    </div>
+    <div class="card" id="adsProfit" hidden>
+      <div class="card-h"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span><h2>Profit by product</h2></div>
+      <p class="desc"><b>Net profit</b> = delivered sales − product cost − ad cost − courier charges. Only <b>delivered</b> orders bring money; returned pieces come back to stock, but their courier charge is a loss. <b>Cost per piece</b> comes from Shopify "Cost per item" (product page). Type a number to change it here.</p>
+      <div id="costWarn" class="err" style="margin:0 0 8px 40px;font-size:13px"></div>
+      <div class="scroll" style="max-height:560px;overflow:auto"><table><thead><tr><th>Product</th><th>Delivered pieces</th><th>Delivered sales</th><th>Cost per piece</th><th>Product cost</th><th>Ad cost</th><th>Courier charges</th><th>Net profit</th><th>Profit / delivered order</th><th>Margin</th></tr></thead><tbody id="profitBody"></tbody></table></div>
+    </div>
+    <div class="card" id="adsProd" hidden>
+      <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
+        <div class="row" style="gap:10px"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span><h2>ROAS by product</h2></div>
+        <input id="adsSearch" class="search" placeholder="Search product" />
+      </div>
+      <p class="desc"><b>Real ROAS</b> = sales of <b>delivered</b> orders ÷ ad spend (returns and cancelled orders do not count). <b>Expected</b> = if parcels still on the way are delivered at this product's own delivery rate. Orders = all store orders with this product in these dates.</p>
+      <div class="scroll" style="max-height:560px;overflow:auto"><table><thead><tr><th>Product</th><th>Ad spend</th><th>Orders</th><th>Delivered</th><th>Returned</th><th>On the way</th><th>Delivery %</th><th>Delivered sales</th><th>Cost / delivered</th><th>Real ROAS</th><th>Expected</th><th>Meta says</th></tr></thead><tbody id="adsBody"></tbody></table></div>
+    </div>
+    <div class="card" id="adsAds" hidden>
+      <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
+        <div class="row" style="gap:10px"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span><h2>Which ad is for which product</h2></div>
+        <div class="row"><span class="pill btn sel" data-af="">All</span><span class="pill btn" data-af="un">Not linked</span><input id="adsAdSearch" class="search" placeholder="Search ad or campaign" /></div>
+      </div>
+      <p class="desc">The app links each ad by itself: first the <b>product link</b> in the ad (…/products/…), then the <b>product name</b> in the ad, ad set or campaign name. If it is wrong or empty, pick the product here. "Whole campaign" links every ad in that campaign.</p>
+      <div class="scroll" style="max-height:560px;overflow:auto"><table><thead><tr><th>Campaign / ad</th><th>Ad spend</th><th>Meta purchases</th><th>Product</th><th>Linked by</th><th>Whole campaign</th></tr></thead><tbody id="adsAdBody"></tbody></table></div>
     </div>
     <details class="card" id="revImport" hidden>
       <summary class="card-h"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></svg></span><h2>Upload many reviews (CSV / Excel)</h2><svg class="chev" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
@@ -664,7 +741,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
   };
   stRange.onchange = loadTotals;
   stApply.onclick = loadTotals;
-  if (PAGE !== 'delivered' && PAGE !== 'returned' && PAGE !== 'reviews') { loadTotals(); setInterval(loadTotals, 10 * 60 * 1000); }
+  if (PAGE !== 'delivered' && PAGE !== 'returned' && PAGE !== 'reviews' && PAGE !== 'ads') { loadTotals(); setInterval(loadTotals, 10 * 60 * 1000); }
   stuckDays.oninput = renderStuck;
   stuckCsv.onclick = () => {
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
@@ -674,7 +751,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
     a.download = `stuck-parcels-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
   };
-  if (PAGE !== 'reviews') { load(); setInterval(load, 15000); }
+  if (PAGE !== 'reviews' && PAGE !== 'ads') { load(); setInterval(load, 15000); }
   runBtn.onclick = async () => { runBtn.disabled = true; last.textContent = 'Running...'; await api('/api/run', { method: 'POST' }); runBtn.disabled = false; load(); };
   let REP = null;
   repBtn.onclick = async () => {
@@ -827,6 +904,148 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     copyMain.onclick = copy(snipMain, copyMainMsg);
     copyStars.onclick = copy(snipStars, copyStarsMsg);
     loadReviews();
+  }
+  if (PAGE === 'ads') {
+    for (const c of document.querySelectorAll('#app > .card')) c.hidden = true;
+    adsConnect.hidden = false;
+    pageTitle.textContent = 'Ads ROAS';
+    pageSub.textContent = 'Meta (Facebook / Instagram) ad spend per product, and the real ROAS after returns.';
+    let AD = null, AF = '';
+    const money = (v, cur) => v == null ? '-' : (cur ? cur + ' ' : '') + Math.round(v).toLocaleString();
+    const x = v => v == null ? '-' : v.toFixed(2) + 'x';
+    const roasCls = v => v == null ? '' : v >= 2 ? 'del' : v < 1 ? 'ret' : '';
+    async function loadAdsSettings() {
+      const r = await api('/api/ads/settings');
+      if (r.error) { adsSetMsg.textContent = r.error; return; }
+      adsAcc.value = r.accounts || '';
+      adsToken.placeholder = r.hasToken ? 'Saved (paste to replace)' : 'Paste token';
+      adsOff.hidden = !r.hasToken;
+      const on = r.hasToken && r.accounts;
+      adsState.className = 'pill ' + (on ? 'on' : 'off');
+      adsState.textContent = on ? 'Connected: ' + (r.accountNames || []).map(a => a.name).join(', ') : 'Not connected';
+      adsConnect.open = !on;
+      for (const c of [adsBar]) c.hidden = !on;
+      if (on) loadAds();
+    }
+    function range() {
+      const v = adsRange.value;
+      adsCustom.hidden = v !== 'custom';
+      if (v === 'custom') return [adsFrom.value, adsTo.value];
+      const d = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+      return [d(Number(v) - 1), d(0)];
+    }
+    async function loadAds(refresh) {
+      const [from, to] = range();
+      adsMsg.textContent = 'Loading from Meta and Shopify... (first time can take a minute)'; adsWarn.textContent = '';
+      adsGo.disabled = adsRefresh.disabled = true;
+      const r = await api(`/api/ads/report?from=${from}&to=${to}${refresh ? '&refresh=1' : ''}`).catch(e => ({ error: e.message }));
+      adsGo.disabled = adsRefresh.disabled = false;
+      if (r.error) { adsMsg.textContent = ''; adsWarn.textContent = r.error; return; }
+      if (!r.connected) { adsMsg.textContent = 'Connect your ad account first.'; return; }
+      AD = r;
+      adsMsg.textContent = `${r.from} to ${r.to} · ${r.accounts.map(a => a.name).join(', ')}`;
+      adsWarn.textContent = r.currencyWarning || '';
+      const t = r.totals, cur = r.shopCurrency || r.adCurrency;
+      adsStats.hidden = adsProd.hidden = adsAds.hidden = adsProfitStats.hidden = adsProfit.hidden = false; adsCsv.hidden = false;
+      feeDel.value = r.fees.delivery || ''; feeRet.value = r.fees.ret || ''; feeCod.value = r.fees.codPct || '';
+      feeSum.textContent = r.fees.delivery || r.fees.ret || r.fees.codPct ? `delivery ${r.fees.delivery}, return ${r.fees.ret}, COD ${r.fees.codPct}%` : 'not set (click to add)';
+      if (!r.fees.delivery && !r.fees.ret) feeBox.open = true;
+      pSales.textContent = money(t.deliveredSales, cur); pCost.textContent = money(t.productCost, cur); pAds.textContent = money(t.spend, r.adCurrency);
+      pCour.textContent = money(t.courierCost, cur); pProfit.textContent = money(t.profit, cur);
+      pProfit.style.color = t.profit < 0 ? 'var(--bad)' : 'var(--ok)';
+      pProfitSub.textContent = t.margin != null ? `${t.margin}% of delivered sales` : '';
+      pCostSub.textContent = t.costMissing ? `${t.costMissing} product(s) have no cost yet` : 'sourcing of delivered pieces';
+      pCostSub.className = t.costMissing ? 'err' : 'muted';
+      costWarn.textContent = r.costError || (t.costMissing ? `${t.costMissing} product(s) have no cost per piece, so their profit looks too high. Type the cost in the table below.` : '');
+      aSpend.textContent = money(t.spend, r.adCurrency); aSpendSub.textContent = `${r.ads.length} ads with spend`;
+      aOrders.textContent = t.orders.toLocaleString(); aOrdersSub.textContent = `${t.pending} on the way · ${t.cancelled} cancelled`;
+      aDel.textContent = t.delivered.toLocaleString(); aDelSub.textContent = (t.deliveryRate != null ? t.deliveryRate + '% delivery rate · ' : '') + money(t.deliveredSales, cur);
+      aRet.textContent = t.returned.toLocaleString(); aRetSub.textContent = t.deliveryRate != null ? (100 - t.deliveryRate).toFixed(1) + '% return rate' : '';
+      aRoas.textContent = x(t.realRoas); aRoasSub.textContent = `Expected ${x(t.expectedRoas)} · Meta says ${x(t.metaRoas)}`;
+      renderProducts(); renderAds(); renderProfit();
+    }
+    function renderProfit() {
+      const q = adsSearch.value.trim().toLowerCase(), cur = AD.shopCurrency || AD.adCurrency;
+      profitBody.innerHTML = AD.products.filter(p => !q || p.title.toLowerCase().includes(q)).sort((a, b) => b.profit - a.profit).map(p => `<tr${p.id ? '' : ' style="background:var(--warn-soft)"'}>
+        <td style="white-space:normal;min-width:180px"><b>${esc(p.title)}</b></td>
+        <td>${p.deliveredQty}</td><td>${money(p.deliveredSales, cur)}</td>
+        <td>${p.id ? `<input type="number" min="0" data-cost="${p.id}" value="${p.costFrom === 'you' ? p.unitCost : ''}" placeholder="${p.costFrom === 'shopify' ? Math.round(p.unitCost) + ' (Shopify)' : 'Not set'}" style="width:140px${p.costMissing ? ';border-color:var(--bad)' : ''}" />` : '-'}</td>
+        <td>${money(p.productCost, cur)}</td><td>${p.spend ? money(p.spend, AD.adCurrency) : '<span class="muted">no ads</span>'}</td><td>${money(p.courierCost, cur)}</td>
+        <td class="${p.profit < 0 ? 'ret' : 'del'}"><span class="chip">${money(p.profit, cur)}</span></td>
+        <td>${money(p.profitPerDelivered, cur)}</td><td>${p.margin == null ? '-' : p.margin + '%'}</td></tr>`).join('')
+        || '<tr><td colspan="10" class="muted">No data in these dates</td></tr>';
+      profitBody.querySelectorAll('[data-cost]').forEach(i => i.onchange = async () => {
+        i.disabled = true; adsMsg.textContent = 'Saving cost...';
+        const r = await api('/api/ads/costs', { method: 'POST', body: JSON.stringify({ productId: i.dataset.cost, cost: i.value }) });
+        if (r.error) { adsWarn.textContent = r.error; i.disabled = false; return; }
+        loadAds();
+      });
+    }
+    feeSave.onclick = async () => {
+      feeSave.disabled = true;
+      const r = await api('/api/ads/costs', { method: 'POST', body: JSON.stringify({ fees: { delivery: feeDel.value, ret: feeRet.value, codPct: feeCod.value } }) });
+      feeSave.disabled = false;
+      if (r.error) { adsWarn.textContent = r.error; return; }
+      feeBox.open = false; loadAds();
+    };
+    function renderProducts() {
+      const q = adsSearch.value.trim().toLowerCase(), cur = AD.shopCurrency || AD.adCurrency;
+      adsBody.innerHTML = AD.products.filter(p => !q || p.title.toLowerCase().includes(q)).map(p => `<tr${p.id ? '' : ' style="background:var(--warn-soft)"'}>
+        <td style="white-space:normal;min-width:180px"><b>${esc(p.title)}</b>${p.id ? `<div class="muted" style="font-size:12px">${p.ads} ad(s)</div>` : '<div class="muted" style="font-size:12px">Link these below</div>'}</td>
+        <td>${p.spend ? money(p.spend, AD.adCurrency) : '<span class="muted">no ads</span>'}</td><td>${p.orders}${p.cancelled ? `<div class="muted" style="font-size:12px">${p.cancelled} cancelled</div>` : ''}</td>
+        <td class="del">${p.delivered}</td><td class="ret">${p.returned}</td><td>${p.pending}</td><td>${p.deliveryRate == null ? '-' : p.deliveryRate + '%'}</td>
+        <td>${money(p.deliveredSales, cur)}</td><td>${money(p.costPerDelivered, AD.adCurrency)}</td>
+        <td class="${roasCls(p.realRoas)}"><span class="chip">${x(p.realRoas)}</span></td><td>${x(p.expectedRoas)}</td><td class="muted">${x(p.metaRoas)}</td></tr>`).join('')
+        || '<tr><td colspan="12" class="muted">No ad spend or orders in these dates</td></tr>';
+    }
+    const byText = { link: 'Product link in ad', name: 'Name in ad', you: 'You', campaign: 'Campaign (you)' };
+    function renderAds() {
+      const q = adsAdSearch.value.trim().toLowerCase();
+      const opts = sel => `<option value="">Automatic</option><option value="none"${sel === 'none' ? ' selected' : ''}>Not a product ad</option>` + AD.productList.map(p => `<option value="${p.id}"${sel === p.id ? ' selected' : ''}>${esc(p.title)}</option>`).join('');
+      const list = AD.ads.filter(a => (!AF || !a.productId) && (!q || (a.name + ' ' + a.campaign + ' ' + a.adset).toLowerCase().includes(q)));
+      adsAdBody.innerHTML = list.slice(0, 1000).map(a => {
+        const own = AD.links['ad:' + a.id] || '';
+        const camp = AD.links['campaign:' + a.campaignId] || '';
+        return `<tr><td style="white-space:normal;min-width:220px"><b>${esc(a.name)}</b><div class="muted" style="font-size:12px">${esc(a.campaign)} › ${esc(a.adset)}</div>${a.link ? `<div style="font-size:12px"><a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.link.slice(0, 60))}</a></div>` : ''}</td>
+          <td>${money(a.spend, AD.adCurrency)}</td><td>${a.metaPurchases}</td>
+          <td><select data-key="ad:${a.id}" style="max-width:220px">${opts(own)}</select>${!own && a.productTitle ? `<div class="muted" style="font-size:12px">Auto: ${esc(a.productTitle)}</div>` : ''}${!a.productId ? '<div class="err" style="font-size:12px">Not linked</div>' : ''}</td>
+          <td>${byText[a.matchedBy] || '-'}</td>
+          <td><select data-key="campaign:${a.campaignId}" style="max-width:200px">${opts(camp)}</select></td></tr>`;
+      }).join('') || '<tr><td colspan="6" class="muted">No ads</td></tr>';
+      adsAdBody.querySelectorAll('select').forEach(s => s.onchange = async () => {
+        s.disabled = true; adsMsg.textContent = 'Saving link...';
+        const r = await api('/api/ads/link', { method: 'POST', body: JSON.stringify({ key: s.dataset.key, productId: s.value }) });
+        if (r.error) { adsWarn.textContent = r.error; s.disabled = false; return; }
+        loadAds();
+      });
+    }
+    document.querySelectorAll('[data-af]').forEach(b => b.onclick = () => { AF = b.dataset.af; document.querySelectorAll('[data-af]').forEach(y => y.classList.toggle('sel', y === b)); AD && renderAds(); });
+    adsSearch.oninput = () => { if (AD) { renderProducts(); renderProfit(); } };
+    adsAdSearch.oninput = () => AD && renderAds();
+    adsRange.onchange = () => { range(); if (adsRange.value !== 'custom') loadAds(); };
+    adsGo.onclick = () => loadAds();
+    adsRefresh.onclick = () => loadAds(true);
+    adsSave.onclick = async () => {
+      adsSave.disabled = true; adsSetMsg.className = 'muted'; adsSetMsg.textContent = 'Checking with Meta...';
+      const r = await api('/api/ads/settings', { method: 'POST', body: JSON.stringify({ token: adsToken.value, accounts: adsAcc.value }) });
+      adsSave.disabled = false;
+      if (r.error) { adsSetMsg.className = 'err'; adsSetMsg.textContent = r.error; return; }
+      adsToken.value = ''; adsSetMsg.textContent = 'Connected: ' + r.accountNames.map(a => `${a.name} (${a.currency})`).join(', ');
+      loadAdsSettings();
+    };
+    adsOff.onclick = async () => {
+      await api('/api/ads/settings', { method: 'POST', body: JSON.stringify({ disconnect: true }) });
+      adsSetMsg.textContent = 'Disconnected. The token was deleted.';
+      adsStats.hidden = adsProd.hidden = adsAds.hidden = adsProfitStats.hidden = adsProfit.hidden = true;
+      loadAdsSettings();
+    };
+    adsCsv.onclick = () => {
+      const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+      const head = ['Product', 'Ad spend', 'Orders', 'Delivered', 'Returned', 'On the way', 'Cancelled', 'Delivery %', 'All sales', 'Delivered sales', 'Cost per delivered', 'Real ROAS', 'Expected ROAS', 'Meta ROAS', 'Delivered pieces', 'Cost per piece', 'Product cost', 'Courier charges', 'Net profit', 'Profit per delivered order', 'Margin %'];
+      const lines = [head.map(q).join(',')].concat(AD.products.map(p => [p.title, p.spend, p.orders, p.delivered, p.returned, p.pending, p.cancelled, p.deliveryRate, p.sales, p.deliveredSales, p.costPerDelivered, p.realRoas, p.expectedRoas, p.metaRoas, p.deliveredQty, p.unitCost, p.productCost, p.courierCost, p.profit, p.profitPerDelivered, p.margin].map(q).join(',')));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = `ads-roas-${AD.from}-${AD.to}.csv`; a.click();
+    };
+    loadAdsSettings();
   }
   if (PAGE === 'settings') {
     for (const c of document.querySelectorAll('#app > .card')) c.hidden = c.id !== 'setCard';
