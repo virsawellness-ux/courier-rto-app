@@ -81,12 +81,12 @@ function adLinks(ad) {
 
 async function adDetails(ids, token) {
   const out = new Map();
-  const rich = 'name,adset{name},campaign{id,name},creative{object_story_spec,asset_feed_spec,url_tags,link_url,object_url}';
+  const rich = 'name,adset{name,destination_type},campaign{id,name,objective},creative{object_story_spec,asset_feed_spec,url_tags,link_url,object_url}';
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
     let d;
     try { d = await graph('', { ids: chunk.join(','), fields: rich }, token); }
-    catch { d = await graph('', { ids: chunk.join(','), fields: 'name,adset{name},campaign{id,name},creative{object_story_spec,url_tags}' }, token).catch(() => ({})); }
+    catch { d = await graph('', { ids: chunk.join(','), fields: 'name,adset{name,destination_type},campaign{id,name,objective},creative{object_story_spec,url_tags}' }, token).catch(() => ({})); }
     for (const [id, ad] of Object.entries(d || {})) out.set(id, ad);
   }
   return out;
@@ -115,12 +115,19 @@ function matchProduct(ad, links, products) {
 
 // Shopify orders in the date range, per product (from the start order onwards, like the rest of the app)
 async function shopifyByProduct(from, to) {
+  // Use the store's own time zone (e.g. +05:00 Pakistan) so a "day" matches Shopify's Orders page
+  let tz = '';
+  try {
+    const off = String((await gql('{ shop { timezoneOffset } }')).shop.timezoneOffset || '');
+    if (/^[+-]\d{4}$/.test(off)) tz = `${off.slice(0, 3)}:${off.slice(3)}`;
+  } catch { /* fall back to Shopify's default */ }
   const parts = [];
-  if (from) parts.push(`created_at:>=${from}`);
-  if (to) parts.push(`created_at:<=${to}T23:59:59`);
+  if (from) parts.push(tz ? `created_at:>='${from}T00:00:00${tz}'` : `created_at:>=${from}`);
+  if (to) parts.push(tz ? `created_at:<='${to}T23:59:59${tz}'` : `created_at:<=${to}T23:59:59`);
   const q = parts.join(' AND ');
   const byP = new Map();
   let currency = '';
+  const totals = { orders: 0, delivered: 0, returned: 0, cancelled: 0, pending: 0 };
   let after = null, n = 0;
   do {
     const d = await gql(
@@ -136,6 +143,9 @@ async function shopifyByProduct(from, to) {
       const ret = o.tags.includes(config.returnTag);
       const del = !ret && (o.tags.includes(config.deliveredTag) || o.fulfillments.some((f) => f.displayStatus === 'DELIVERED'));
       const cancelled = !ret && !del && Boolean(o.cancelledAt);
+      // Store totals count each order once (an order with 2 products is still 1 order)
+      totals.orders++;
+      if (del) totals.delivered++; else if (ret) totals.returned++; else if (cancelled) totals.cancelled++; else totals.pending++;
       const seen = new Set();
       const nProducts = new Set(o.lineItems.nodes.map((li) => li.product?.id).filter(Boolean)).size || 1;
       for (const li of o.lineItems.nodes) {
@@ -163,7 +173,7 @@ async function shopifyByProduct(from, to) {
     }
     after = d.orders.pageInfo.hasNextPage ? d.orders.pageInfo.endCursor : null;
   } while (after && n < 20000);
-  return { byP, currency };
+  return { byP, currency, totals };
 }
 
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -233,14 +243,21 @@ async function fetchRaw(settings, from, to) {
     }
   }
   const details = await adDetails(rows.filter((r) => r.spend > 0).map((r) => r.id), token);
-  for (const r of rows) r.links = adLinks(details.get(r.id) || {});
+  for (const r of rows) {
+    const a = details.get(r.id) || {};
+    r.links = adLinks(a);
+    // WhatsApp / Messenger / Instagram DM ads (no product link)
+    const s = a.creative?.object_story_spec || {};
+    const cta = JSON.stringify([s.link_data?.call_to_action, s.video_data?.call_to_action]);
+    r.messaging = /MESSENGER|WHATSAPP|INSTAGRAM_DIRECT|MESSAGING/i.test(a.adset?.destination_type || '') || /MESSAGES/i.test(a.campaign?.objective || '') || /WHATSAPP_MESSAGE|MESSAGE_PAGE|SEND_MESSAGE/i.test(cta);
+  }
 
   // 2. Products + orders (Shopify)
   const list = await allProducts();
   const products = { list, byId: new Map(list.map((p) => [p.id, p])), byHandle: new Map(list.map((p) => [p.handle.toLowerCase(), p])) };
-  const { byP, currency: shopCurrency } = await shopifyByProduct(since, until);
+  const { byP, currency: shopCurrency, totals: orderTotals } = await shopifyByProduct(since, until);
   const vc = await variantCosts();
-  return { since, until, accounts, rows, list, products, byP, shopCurrency, variantCosts: vc.costs, costError: vc.error };
+  return { since, until, accounts, rows, list, products, byP, shopCurrency, variantCosts: vc.costs, costError: vc.error, orderTotals };
 }
 
 function compute(raw, links, settings = {}) {
@@ -257,8 +274,9 @@ function compute(raw, links, settings = {}) {
     r.productId = p ? p.id : m?.id === 'none' ? 'none' : '';
     r.productTitle = p ? p.title : '';
     r.matchedBy = p || m?.id === 'none' ? m.by : '';
-    const key = p ? p.id : '';
-    if (!per.has(key)) per.set(key, p ? blank(p.id, p.title, p.handle) : blank('', 'Ads not linked to a product', ''));
+    if (!p && !m && r.messaging) r.matchedBy = 'message';
+    const key = p ? p.id : r.messaging && !m ? '__msg' : '';
+    if (!per.has(key)) per.set(key, p ? blank(p.id, p.title, p.handle) : key === '__msg' ? { ...blank('', 'Message ads (WhatsApp / Messenger)', ''), kind: 'message' } : blank('', 'Ads not linked to a product', ''));
     const x = per.get(key);
     x.spend += r.spend; x.ads += r.spend > 0 ? 1 : 0; x.metaPurchases += r.metaPurchases; x.metaValue += r.metaValue;
   }
@@ -307,6 +325,7 @@ function compute(raw, links, settings = {}) {
   const t = { spend: sum('spend'), orders: sum('orders'), delivered: sum('delivered'), returned: sum('returned'), pending: sum('pending'), cancelled: sum('cancelled'), sales: sum('sales'), deliveredSales: sum('deliveredSales'), pendingSales: sum('pendingSales'), metaValue: sum('metaValue'), productCost: sum('productCost'), courierCost: sum('courierCost'), profit: sum('profit') };
   t.margin = t.deliveredSales ? Math.round((t.profit / t.deliveredSales) * 1000) / 10 : null;
   t.costMissing = out.filter((x) => x.costMissing).length;
+  Object.assign(t, raw.orderTotals || {});
   const fin = t.delivered + t.returned;
   t.deliveryRate = fin ? Math.round((t.delivered / fin) * 1000) / 10 : null;
   t.realRoas = t.spend ? r2(t.deliveredSales / t.spend) : null;

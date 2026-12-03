@@ -991,14 +991,14 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     function renderProducts() {
       const q = adsSearch.value.trim().toLowerCase(), cur = AD.shopCurrency || AD.adCurrency;
       adsBody.innerHTML = AD.products.filter(p => !q || p.title.toLowerCase().includes(q)).map(p => `<tr${p.id ? '' : ' style="background:var(--warn-soft)"'}>
-        <td style="white-space:normal;min-width:180px"><b>${esc(p.title)}</b>${p.id ? `<div class="muted" style="font-size:12px">${p.ads} ad(s)</div>` : '<div class="muted" style="font-size:12px">Link these below</div>'}</td>
+        <td style="white-space:normal;min-width:180px"><b>${esc(p.title)}</b>${p.id ? `<div class="muted" style="font-size:12px">${p.ads} ad(s)</div>` : (p.kind === 'message' ? '<div class="muted" style="font-size:12px">No product link. Counted in total ad cost and profit. Pick a product below if one campaign sells one product.</div>' : '<div class="muted" style="font-size:12px">Link these below</div>')}</td>
         <td>${p.spend ? money(p.spend, AD.adCurrency) : '<span class="muted">no ads</span>'}</td><td>${p.orders}${p.cancelled ? `<div class="muted" style="font-size:12px">${p.cancelled} cancelled</div>` : ''}</td>
         <td class="del">${p.delivered}</td><td class="ret">${p.returned}</td><td>${p.pending}</td><td>${p.deliveryRate == null ? '-' : p.deliveryRate + '%'}</td>
         <td>${money(p.deliveredSales, cur)}</td><td>${money(p.costPerDelivered, AD.adCurrency)}</td>
         <td class="${roasCls(p.realRoas)}"><span class="chip">${x(p.realRoas)}</span></td><td>${x(p.expectedRoas)}</td><td class="muted">${x(p.metaRoas)}</td></tr>`).join('')
         || '<tr><td colspan="12" class="muted">No ad spend or orders in these dates</td></tr>';
     }
-    const byText = { link: 'Product link in ad', name: 'Name in ad', you: 'You', campaign: 'Campaign (you)' };
+    const byText = { link: 'Product link in ad', name: 'Name in ad', you: 'You', campaign: 'Campaign (you)', message: 'Message ad (WhatsApp / Messenger)' };
     function renderAds() {
       const q = adsAdSearch.value.trim().toLowerCase();
       const opts = sel => `<option value="">Automatic</option><option value="none"${sel === 'none' ? ' selected' : ''}>Not a product ad</option>` + AD.productList.map(p => `<option value="${p.id}"${sel === p.id ? ' selected' : ''}>${esc(p.title)}</option>`).join('');
@@ -1008,7 +1008,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
         const camp = AD.links['campaign:' + a.campaignId] || '';
         return `<tr><td style="white-space:normal;min-width:220px"><b>${esc(a.name)}</b><div class="muted" style="font-size:12px">${esc(a.campaign)} › ${esc(a.adset)}</div>${a.link ? `<div style="font-size:12px"><a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.link.slice(0, 60))}</a></div>` : ''}</td>
           <td>${money(a.spend, AD.adCurrency)}</td><td>${a.metaPurchases}</td>
-          <td><select data-key="ad:${a.id}" style="max-width:220px">${opts(own)}</select>${!own && a.productTitle ? `<div class="muted" style="font-size:12px">Auto: ${esc(a.productTitle)}</div>` : ''}${!a.productId ? '<div class="err" style="font-size:12px">Not linked</div>' : ''}</td>
+          <td><select data-key="ad:${a.id}" style="max-width:220px">${opts(own)}</select>${!own && a.productTitle ? `<div class="muted" style="font-size:12px">Auto: ${esc(a.productTitle)}</div>` : ''}${!a.productId ? (a.matchedBy === 'message' ? '<div class="muted" style="font-size:12px">Message ad (no product link)</div>' : '<div class="err" style="font-size:12px">Not linked</div>') : ''}</td>
           <td>${byText[a.matchedBy] || '-'}</td>
           <td><select data-key="campaign:${a.campaignId}" style="max-width:200px">${opts(camp)}</select></td></tr>`;
       }).join('') || '<tr><td colspan="6" class="muted">No ads</td></tr>';
