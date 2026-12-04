@@ -9,6 +9,7 @@ import { trackAny } from './couriers.js';
 import { shopName, productReport, gql, orderCheck, ordersBeforeStart } from './shopify.js';
 import { deleteSnapshots, initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
 import { adsReport, checkAccounts, cleanAccounts, clearAdsCache, refreshPreset } from './ads.js';
+import { refreshPayments, importPayments, paymentsList, postexRaw } from './payments.js';
 import { productInfo, syncProduct, allProducts, uploadPhoto, photosFromUrls, resolvePhotos, deletePhotos, orderHasProduct, NS as REVIEWS_NS } from './reviews.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -134,7 +135,7 @@ async function requireShop(req, res, next) {
 const page = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
 const privacy = fs.readFileSync(path.join(__dirname, 'public', 'privacy.html'), 'utf8');
 
-const PAGES = { '/': 'home', '/delivered': 'delivered', '/returned': 'returned', '/reviews': 'reviews', '/ads': 'ads', '/settings': 'settings' };
+const PAGES = { '/': 'home', '/delivered': 'delivered', '/returned': 'returned', '/reviews': 'reviews', '/ads': 'ads', '/payments': 'payments', '/settings': 'settings' };
 app.get(Object.keys(PAGES), (req, res) => {
   const shop = isShop(req.query.shop) ? req.query.shop : '';
   res.setHeader('Content-Security-Policy', `frame-ancestors ${shop ? 'https://' + shop : 'https://*.myshopify.com'} https://admin.shopify.com;`);
@@ -158,6 +159,8 @@ async function runAll() {
       try {
         const ctx = await loadCtx(shop);
         if (ctx?.accessToken) await runForShop(ctx, runSync);
+        // Courier payments: new delivered/returned parcels + PostEx payment status
+        if (ctx?.accessToken) await runForShop(ctx, () => refreshPayments()).catch((e) => console.warn('Payments refresh failed', shop, e.message));
         // Keep the Ads ROAS page ready (saved copy, so it opens at once)
         if (ctx?.accessToken && ctx.settings.ads?.token) {
           for (const n of [30, 7]) await runForShop(ctx, () => refreshPreset(n)).catch((e) => console.warn('Ads snapshot failed', shop, e.message));
@@ -467,6 +470,30 @@ app.post('/api/ads/link', requireShop, async (req, res) => {
   if (pid === '' ) delete links[key]; else if (pid === 'none' || /^\d+$/.test(pid)) links[key] = pid; else return res.status(400).json({ error: 'Invalid product' });
   await saveAds(req, { ...old, links }, false);
   res.json({ ok: true });
+});
+
+// ---------- Courier payments ----------
+app.get('/api/payments', requireShop, async (_req, res) => {
+  try { res.json(await paymentsList()); } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Runs in the background (can take a few minutes); the page asks /api/payments for progress
+app.post('/api/payments/refresh', requireShop, (req, res) => {
+  const ctx = req.ctx;
+  runForShop(ctx, () => refreshPayments({ force: true, max: 400 })).catch((e) => console.warn('Payments refresh failed', ctx.shop, e.message));
+  res.json({ started: true });
+});
+
+app.post('/api/payments/import', requireShop, async (req, res) => {
+  const rows = Array.isArray(req.body?.rows) ? req.body.rows.slice(0, 20000) : [];
+  if (!rows.length) return res.status(400).json({ error: 'No rows found in file' });
+  try { res.json(await importPayments(rows, String(req.body.courier || 'Other').slice(0, 30))); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/api/payments/check', requireShop, async (req, res) => {
+  try { res.json(await postexRaw(String(req.query.tn || '').trim())); }
+  catch (e) { res.status(400).json({ error: e.message }); }
 });
 
 app.post('/api/run', requireShop, async (_req, res) => res.json(await runSync()));

@@ -98,6 +98,7 @@
   <a href="/returned">Returned Products</a>
   <a href="/reviews">Reviews</a>
   <a href="/ads">Ads ROAS</a>
+  <a href="/payments">Payments</a>
   <a href="/settings">Settings</a>
 </ui-nav-menu>
 <main>
@@ -242,6 +243,60 @@
       <div id="revMsg" class="err"></div>
       <div class="scroll" style="max-height:600px;overflow:auto"><table><thead><tr><th>Date</th><th>Product</th><th>Rating</th><th>Name</th><th>Review</th><th>Photos</th><th>Status</th><th></th></tr></thead><tbody id="revBody"></tbody></table></div>
     </div>
+    <div class="card" id="payBar" hidden>
+      <div class="topbar">
+        <div class="row">
+          <select id="payRange"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="all">All</option><option value="custom">Custom date</option></select>
+          <label id="payCustom" hidden>From <input id="payFrom" type="date" /> to <input id="payTo" type="date" /></label>
+          <select id="payCourier"><option value="">All couriers</option></select>
+          <button type="button" id="payRefresh">Get PostEx payments now</button>
+          <button type="button" class="secondary" id="payCsv">Download CSV</button>
+        </div>
+        <span class="muted" id="payMsg"></span>
+      </div>
+      <div id="payWarn" class="err" style="margin-top:8px"></div>
+      <p class="muted" style="margin:8px 0 0;font-size:12px">Dates = payment date for paid parcels, order date for parcels still waiting. PostEx is checked by the app every hour. DEX / M&amp;P: upload their payment report below.</p>
+    </div>
+    <div class="card stats" id="payStats" hidden>
+      <div class="stat"><div class="k"><i style="background:var(--ok)"></i>Money received</div><div class="v" id="pyNet">-</div><div class="muted" id="pyNetSub" style="font-size:12px"></div></div>
+      <div class="stat"><div class="k"><i style="background:#8a94a0"></i>COD collected</div><div class="v" id="pyCod">-</div><div class="muted" style="font-size:12px">cash taken from customers</div></div>
+      <div class="stat"><div class="k"><i style="background:var(--bad)"></i>Courier charges</div><div class="v" id="pyChg">-</div><div class="muted" id="pyChgSub" style="font-size:12px">all fees cut by the courier</div></div>
+      <div class="stat"><div class="k"><i style="background:var(--warn)"></i>Waiting for payment</div><div class="v" id="pyWait">-</div><div class="muted" id="pyWaitSub" style="font-size:12px"></div></div>
+      <div class="stat"><div class="k"><i style="background:var(--info)"></i>Returned parcels</div><div class="v" id="pyRet">-</div><div class="muted" id="pyRetSub" style="font-size:12px"></div></div>
+    </div>
+    <div class="card" id="payList" hidden>
+      <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
+        <div class="row" style="gap:10px"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg></span><h2>Payment per parcel</h2></div>
+        <div class="row"><input id="paySearch" class="search" placeholder="Search order, tracking, payment ref" /></div>
+      </div>
+      <p class="desc">Amount received = COD collected minus everything the courier cut. A returned parcel shows its return charge as a minus.</p>
+      <div class="row" id="payTabs" style="gap:8px"></div>
+      <div class="scroll" style="max-height:600px;overflow:auto"><table><thead><tr><th>Order</th><th>Order date</th><th>Tracking</th><th>Courier</th><th>Parcel</th><th>COD</th><th>Charges</th><th>Amount received</th><th>Payment</th><th>Paid on</th><th>Payment ref</th></tr></thead><tbody id="payBody"></tbody></table></div>
+    </div>
+    <div class="card" id="payImport" hidden>
+      <div class="card-h"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></svg></span><h2>Upload courier payment report (CSV / Excel)</h2></div>
+      <p class="desc">For DEX and M&amp;P (or a PostEx CPR file): download the payment / settlement report from the courier portal and upload it. Each row needs the tracking number and the amount paid (or COD and charges).</p>
+      <div class="row">
+        <select id="piCourier"><option>DEX</option><option>M&amp;P</option><option>PostEx</option><option>Other</option></select>
+        <input id="piFile" type="file" accept=".csv,.xlsx,.xls" />
+      </div>
+      <div class="row" id="piCols" style="margin-top:10px" hidden>
+        <label>Tracking <select id="piTn"></select></label>
+        <label>Amount paid to you <select id="piNet"></select></label>
+        <label>COD amount <select id="piCod"></select></label>
+        <label>Charges <select id="piChg"></select></label>
+        <label>Payment date <select id="piDate"></select></label>
+        <label>Payment ref <select id="piRef"></select></label>
+        <label>Order no. <select id="piOrd"></select></label>
+        <button id="piBtn" type="button">Save payments</button>
+      </div>
+      <pre id="piOut" hidden></pre>
+    </div>
+    <details class="card" id="payCheck" hidden>
+      <summary class="card-h"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><h2>Check one PostEx parcel</h2><svg class="chev" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <div class="row"><input id="pcTn" placeholder="PostEx tracking number" style="width:240px" /><button id="pcBtn" type="button">Check payment</button></div>
+      <pre id="pcOut" hidden></pre>
+    </details>
     <details class="card" id="adsConnect" hidden>
       <summary class="card-h"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span><h2>Connect Meta ad account</h2><span class="pill off" id="adsState" style="margin-left:8px">Not connected</span><svg class="chev" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
       <p class="muted" style="margin:0 0 10px">Read only: the app can only <b>see</b> spend and results. It can never change, pause or create ads.</p>
@@ -1100,6 +1155,133 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = `ads-roas-${AD.from}-${AD.to}.csv`; a.click();
     };
     loadAdsSettings();
+  }
+  if (PAGE === 'payments') {
+    for (const c of document.querySelectorAll('#app > .card')) c.hidden = true;
+    for (const c of [payBar, payStats, payList, payImport, payCheck]) c.hidden = false;
+    pageTitle.textContent = 'Payments';
+    pageSub.textContent = 'How much money the courier actually paid you for each parcel, after all charges.';
+    let PY = [], PT = '', PSHOW = [], PPOLL = null;
+    const rs = v => v == null ? '-' : 'Rs ' + Math.round(v).toLocaleString();
+    const dayAgo = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+    function prange() {
+      const v = payRange.value;
+      payCustom.hidden = v !== 'custom';
+      if (v === 'all') return ['', ''];
+      if (v === 'custom') return [payFrom.value, payTo.value];
+      return [dayAgo(Number(v) - 1), dayAgo(0)];
+    }
+    const pstate = r => r.paid ? 'Paid' : r.parcel === 'Returned' ? 'Returned' : 'Waiting';
+    function renderPay() {
+      const [f, t] = prange();
+      const cour = payCourier.value;
+      const base = PY.filter(r => { const d = r.paid ? (r.paidOn || r.orderDate) : r.orderDate; return (!f || !d || d >= f) && (!t || !d || d <= t) && (!cour || r.courier === cour); });
+      const paid = base.filter(r => r.paid && r.parcel !== 'Returned');
+      const wait = base.filter(r => !r.paid && r.parcel !== 'Returned');
+      const ret = base.filter(r => r.parcel === 'Returned');
+      const sum = (l, k) => l.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+      pyNet.textContent = rs(sum(base.filter(r => r.paid), 'net'));
+      pyNetSub.textContent = `${paid.length} delivered parcels paid`;
+      pyCod.textContent = rs(sum(paid, 'cod'));
+      pyChg.textContent = rs(sum(base.filter(r => r.paid), 'charges'));
+      const avg = paid.length ? sum(paid, 'charges') / paid.length : 0;
+      pyChgSub.textContent = paid.length ? `about ${rs(avg)} per delivered parcel` : 'all fees cut by the courier';
+      pyWait.textContent = wait.length.toLocaleString();
+      const exp = sum(wait.filter(r => r.net != null), 'net');
+      pyWaitSub.textContent = exp ? `delivered, not paid yet · about ${rs(exp)}` : 'delivered, not paid yet';
+      pyRet.textContent = ret.length.toLocaleString();
+      pyRetSub.textContent = sum(ret, 'charges') ? `return charges ${rs(sum(ret, 'charges'))}` : 'no money for these';
+      const tabs = [['', 'All', base.length], ['Paid', 'Paid', base.filter(r => pstate(r) === 'Paid').length], ['Waiting', 'Waiting for payment', wait.length], ['Returned', 'Returned', ret.length]];
+      payTabs.innerHTML = tabs.map(([k, n, c]) => `<span class="pill btn ${PT === k ? 'sel' : ''}" data-k="${k}">${n} (${c})</span>`).join('');
+      payTabs.querySelectorAll('.btn').forEach(b => b.onclick = () => { PT = b.dataset.k; renderPay(); });
+      const q = paySearch.value.trim().toLowerCase();
+      PSHOW = base.filter(r => (!PT || (PT === 'Returned' ? r.parcel === 'Returned' : PT === 'Waiting' ? (!r.paid && r.parcel !== 'Returned') : pstate(r) === PT)) && (!q || [r.order, r.tracking, r.ref, r.courier].join(' ').toLowerCase().includes(q)))
+        .sort((a, b) => String(b.paidOn || b.orderDate).localeCompare(String(a.paidOn || a.orderDate)));
+      payBody.innerHTML = PSHOW.slice(0, 1000).map(r => `<tr><td>${esc(r.order) || '-'}</td><td>${esc(r.orderDate) || '-'}</td><td>${esc(r.tracking)}</td><td>${esc(r.courier) || '-'}</td>
+        <td>${r.parcel ? `<span class="chip ${r.parcel === 'Returned' ? 'ret' : 'del'}">${esc(r.parcel)}</span>` : '-'}</td>
+        <td>${rs(r.cod)}</td><td>${r.charges == null ? '-' : rs(r.charges)}</td>
+        <td><b class="${r.net < 0 ? 'err' : ''}">${rs(r.net)}</b>${!r.paid && r.net != null ? '<div class="muted" style="font-size:11px">expected</div>' : ''}</td>
+        <td>${r.paid ? '<span class="chip del">Paid</span>' : r.error ? `<span class="chip ret" title="${esc(r.error)}">Error</span>` : r.parcel === 'Returned' ? '<span class="chip ret">Return charge</span>' : '<span class="chip">Not paid yet</span>'}<div class="muted" style="font-size:11px">${esc(r.source === 'report' ? 'from report' : r.source)}</div></td>
+        <td>${esc(r.paidOn) || '-'}</td><td>${esc(r.ref) || '-'}</td></tr>`).join('')
+        || `<tr><td colspan="11" class="muted">${PY.length ? 'No parcels for this filter' : 'No parcels yet. Click "Get PostEx payments now" or upload a payment report.'}</td></tr>`;
+    }
+    async function loadPay(quiet) {
+      clearTimeout(PPOLL);
+      if (!quiet) payMsg.textContent = 'Loading...';
+      const r = await api('/api/payments').catch(e => ({ error: e.message }));
+      if (r.error) { payMsg.textContent = ''; payWarn.textContent = r.error; return; }
+      PY = r.rows || [];
+      const cs = [...new Set(PY.map(x => x.courier).filter(Boolean))].sort();
+      const keep = payCourier.value;
+      payCourier.innerHTML = '<option value="">All couriers</option>' + cs.map(c => `<option>${esc(c)}</option>`).join('');
+      payCourier.value = cs.includes(keep) ? keep : '';
+      payRefresh.hidden = !r.postexOn;
+      payRefresh.disabled = Boolean(r.progress);
+      if (r.progress) {
+        payMsg.textContent = `Getting PostEx payments... ${r.progress.done} of ${r.progress.total || '?'} parcels`;
+        PPOLL = setTimeout(() => loadPay(true), 5000);
+      } else if (r.last) {
+        payMsg.textContent = `Last PostEx check ${new Date(r.last.at).toLocaleString()} · ${r.last.checked} parcels checked, ${r.last.paid} paid`;
+        payWarn.textContent = (r.last.errors || []).length ? 'Some parcels gave an error: ' + r.last.errors.join(' | ') : '';
+      } else payMsg.textContent = r.postexOn ? 'PostEx payments are checked every hour.' : 'PostEx is not connected (add its API key in Settings). Use the report upload for your couriers.';
+      renderPay();
+    }
+    payRange.onchange = renderPay; payFrom.onchange = renderPay; payTo.onchange = renderPay; payCourier.onchange = renderPay; paySearch.oninput = renderPay;
+    payRefresh.onclick = async () => {
+      payRefresh.disabled = true; payMsg.textContent = 'Starting...';
+      await api('/api/payments/refresh', { method: 'POST', body: '{}' });
+      setTimeout(() => loadPay(true), 1500);
+    };
+    payCsv.onclick = () => {
+      const head = ['Order', 'Order date', 'Tracking', 'Courier', 'Parcel', 'COD', 'Charges', 'Amount received', 'Paid', 'Paid on', 'Payment ref'];
+      const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [head.join(','), ...PSHOW.map(r => [r.order, r.orderDate, r.tracking, r.courier, r.parcel, r.cod, r.charges, r.net, r.paid ? 'Yes' : 'No', r.paidOn, r.ref].map(q).join(','))];
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'courier-payments.csv'; a.click();
+    };
+    let PIM = [];
+    piFile.onchange = async () => {
+      const f = piFile.files[0]; if (!f) return;
+      piOut.hidden = false; piOut.textContent = 'Reading file...';
+      try {
+        if (window.XLSX) {
+          const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+          PIM = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: false });
+        } else if (/\.csv$/i.test(f.name)) PIM = parseCsv(await f.text());
+        else throw new Error('Excel reader did not load. Save the file as CSV and try again.');
+      } catch (e) { piOut.textContent = 'Could not read file: ' + e.message; return; }
+      if (!PIM.length) { piOut.textContent = 'No rows found in file.'; return; }
+      const cols = Object.keys(PIM[0]);
+      const opts = '<option value="">(none)</option>' + cols.map(c => `<option>${esc(c)}</option>`).join('');
+      for (const s of [piTn, piNet, piCod, piChg, piDate, piRef, piOrd]) s.innerHTML = opts;
+      const find = re => cols.find(c => re.test(c)) || '';
+      piTn.value = find(/track|awb|\bcn\b|consign|airway/i) || cols[0];
+      piNet.value = find(/net|payable|paid|payout|remit|settle|transfer|balance/i);
+      piCod.value = find(/cod|invoice|collect|amount/i);
+      piChg.value = find(/charge|fee|deduct|tax/i);
+      piDate.value = find(/date/i);
+      piRef.value = find(/cpr|ref|cheque|invoice no|payment no|batch/i);
+      piOrd.value = find(/order|ref.*no/i);
+      piCols.hidden = false;
+      piOut.textContent = `${PIM.length} rows found. Check the columns (Amount paid OR COD + Charges is needed), then click "Save payments".`;
+    };
+    piBtn.onclick = async () => {
+      const g = (r, s) => s.value ? r[s.value] : '';
+      const rows = PIM.map(r => ({ tracking: g(r, piTn), net: g(r, piNet), cod: g(r, piCod), charges: g(r, piChg), date: g(r, piDate), ref: g(r, piRef), order: g(r, piOrd) })).filter(r => String(r.tracking).trim());
+      if (!piNet.value && !piCod.value) { piOut.textContent = 'Pick the "Amount paid to you" column (or the COD amount column).'; return; }
+      piBtn.disabled = true; piOut.textContent = `Saving ${rows.length} rows...`;
+      const r = await api('/api/payments/import', { method: 'POST', body: JSON.stringify({ courier: piCourier.value, rows }) }).catch(e => ({ error: e.message }));
+      piBtn.disabled = false;
+      piOut.textContent = r.error ? 'Error: ' + r.error : `Done. Saved ${r.saved} payments (${r.newParcels} parcels were not in the list yet). Skipped ${r.skipped}.${r.problems.length ? '\n' + r.problems.join('\n') : ''}`;
+      loadPay(true);
+    };
+    pcBtn.onclick = async () => {
+      pcOut.hidden = false; pcOut.textContent = 'Checking...';
+      const r = await api('/api/payments/check?tn=' + encodeURIComponent(pcTn.value.trim())).catch(e => ({ error: e.message }));
+      if (r.error) { pcOut.textContent = 'Error: ' + r.error; return; }
+      const v = r.read;
+      pcOut.textContent = `COD: ${rs(v.cod)}\nCharges: ${rs(v.charges)}\nAmount: ${rs(v.net)}\nPaid: ${v.paid ? 'Yes' : 'No'}${v.paidOn ? ' on ' + v.paidOn : ''}\nRef: ${v.ref || '-'}\n\nPostEx payment status:\n${JSON.stringify(r.pay, null, 2).slice(0, 2500)}\n\nPostEx order:\n${JSON.stringify(r.track, null, 2).slice(0, 3000)}`;
+    };
+    loadPay();
   }
   if (PAGE === 'settings') {
     for (const c of document.querySelectorAll('#app > .card')) c.hidden = c.id !== 'setCard';

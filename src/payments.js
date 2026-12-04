@@ -1,0 +1,257 @@
+// Courier payments: how much money the courier actually paid for each parcel
+// (COD collected minus all courier charges). PostEx: read from the PostEx API.
+// DEX / M&P (no payment API): from the payment report the merchant uploads.
+import { config, current, getCouriers } from './config.js';
+import { getState } from './sync.js';
+import { gql, sinceDate, inRange, courierName } from './shopify.js';
+import { getPayments, savePayments } from './db.js';
+
+const PX = 'https://api.postex.pk/services/integration/api/order/v1';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const TN = (v) => String(v ?? '').trim().toUpperCase();
+const money = (v) => {
+  if (v == null || v === '' || typeof v === 'boolean') return null;
+  const s = String(v).replace(/,/g, '').replace(/[^\d.-]/g, '');
+  if (!s || s === '-' || s === '.') return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+};
+
+// Every simple value in a JSON answer, by lower-case key (first one wins)
+function flat(obj, out = {}, depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 6) return out;
+  for (const [k, v] of Object.entries(obj)) {
+    if (v && typeof v === 'object') { if (!Array.isArray(v)) flat(v, out, depth + 1); }
+    else if (!(k.toLowerCase() in out)) out[k.toLowerCase()] = v;
+  }
+  return out;
+}
+
+function toDate(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(s); // 25/11/2026 (day first)
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  if (/^\d{5}(\.\d+)?$/.test(s)) return new Date(Date.UTC(1899, 11, 30) + Number(s) * 86400000).toISOString().slice(0, 10); // Excel
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+}
+
+/**
+ * PostEx track-order + payment-status answers -> { cod, charges, net, paid, paidOn, ref }
+ * Field names differ a little between PostEx accounts, so we look for them by name.
+ */
+export function readPostex(track, pay, isReturn) {
+  const t = flat(track?.dist ?? track);
+  const p = flat(pay?.dist ?? pay);
+  const all = { ...t, ...p };
+  const pick = (...keys) => { for (const k of keys) { const v = money(all[k]); if (v != null) return v; } return null; };
+  const cod = pick('invoicepayment', 'codamount', 'cod', 'cashondelivery', 'collectedamount');
+  // Charges: PostEx shows the fee and tax (and on returns the reversal fee and tax)
+  const feeKeys = ['transactionfee', 'transactiontax', 'reversalfee', 'reversaltax'];
+  let charges = null;
+  if (feeKeys.some((k) => money(all[k]) != null)) charges = feeKeys.reduce((s, k) => s + (money(all[k]) || 0), 0);
+  else {
+    const any = Object.entries(all).filter(([k, v]) => /fee|tax|charge|deduction/.test(k) && !/invoice|status|id$|date/.test(k) && money(v) != null);
+    if (any.length) charges = any.reduce((s, [, v]) => s + money(v), 0);
+  }
+  // Money PostEx pays out (it can pay in parts: upfront, reserve, balance)
+  const parts = ['upfrontpayment', 'reservepayment', 'balancepayment'].map((k) => money(all[k])).filter((v) => v != null);
+  const partsSum = parts.reduce((s, v) => s + v, 0);
+  const settledRaw = all.settle ?? all.settled ?? all.issettled ?? all.settlementstatus ?? all.paymentstatus;
+  const paid = settledRaw === true || /^(true|yes|settled|paid|1)$/i.test(String(settledRaw ?? '').trim());
+  const paidOn = toDate(all.settlementdate || all.balancepaymentdate || all.reservepaymentdate || all.upfrontpaymentdate || all.paymentdate || all.paiddate);
+  const ref = ['cprnumber_1', 'cprnumber_2', 'cprnumber_3', 'cprnumber', 'cpr', 'paymentreference', 'chequenumber']
+    .map((k) => all[k]).filter((v) => v != null && String(v).trim() && String(v).trim() !== '0').map(String);
+  const codNow = isReturn ? 0 : cod; // returned parcel: no cash collected
+  let net = null;
+  if (partsSum > 0 && !isReturn) net = partsSum;
+  else if (charges != null) net = (codNow || 0) - charges; // without charges we don't know the real amount
+  return { cod: codNow, charges, net, paid: paid || (paidOn !== '' && partsSum > 0), paidOn, ref: [...new Set(ref)].join(', ') };
+}
+
+async function pxGet(path, token) {
+  const res = await fetch(`${PX}/${path}`, { headers: { token, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+  const text = await res.text();
+  let json;
+  try { json = JSON.parse(text); } catch { json = { raw: text.slice(0, 500) }; }
+  if (!res.ok) throw new Error(`PostEx HTTP ${res.status}: ${text.slice(0, 200)}`);
+  return json;
+}
+
+const postexToken = () => getCouriers().find((c) => c.key === 'postex')?.secrets.token || '';
+
+// Raw PostEx answers for one parcel (for the "check one parcel" box)
+export async function postexRaw(tn) {
+  const token = postexToken();
+  if (!token) throw new Error('PostEx API key is not saved. Add it in Settings.');
+  const [track, pay] = await Promise.all([
+    pxGet(`track-order/${encodeURIComponent(tn)}`, token).catch((e) => ({ error: e.message })),
+    pxGet(`payment-status/${encodeURIComponent(tn)}`, token).catch((e) => ({ error: e.message })),
+  ]);
+  return { track, pay, read: readPostex(track, pay, false) };
+}
+
+// ---------- Parcel list (delivered + returned) ----------
+const isPostex = (r) => /postex/i.test(r.courier || '');
+
+// Delivered / returned parcels from Shopify: our tags, or Shopify delivery status "Delivered"
+async function shopifyParcels() {
+  const since = await sinceDate();
+  const q = `created_at:>=${since} AND fulfillment_status:shipped AND -status:cancelled`;
+  const out = [];
+  let after = null;
+  do {
+    const d = await gql(
+      `query($q:String!,$after:String){ orders(first:100, after:$after, query:$q, sortKey:CREATED_AT, reverse:true){
+        pageInfo{ hasNextPage endCursor }
+        nodes{ name createdAt tags fulfillments(first:5){ displayStatus trackingInfo(first:3){ number company } } } } }`,
+      { q, after }
+    );
+    for (const o of d.orders.nodes) {
+      if (!inRange(o.name)) continue;
+      const ret = o.tags.includes(config.returnTag);
+      const del = !ret && (o.tags.includes(config.deliveredTag) || o.fulfillments.some((f) => f.displayStatus === 'DELIVERED'));
+      if (!ret && !del) continue;
+      const t = o.fulfillments.flatMap((f) => f.trackingInfo).find((x) => x.number);
+      if (!t) continue;
+      out.push({ tracking: TN(t.number), order: o.name, orderDate: o.createdAt.slice(0, 10), courier: courierName(t.company, o.tags, t.number), parcel: ret ? 'Returned' : 'Delivered' });
+    }
+    after = d.orders.pageInfo.hasNextPage ? d.orders.pageInfo.endCursor : null;
+  } while (after && out.length < 5000);
+  return out;
+}
+
+// Add new delivered / returned parcels to the payments list (as "waiting for payment")
+async function addParcels(rows, force) {
+  const cache = current().cache;
+  const found = [];
+  for (const o of getState().orders.values()) {
+    if (!o.tracking || !(o.isDelivered || o.isReturn)) continue;
+    found.push({ tracking: TN(o.tracking), order: o.order, orderDate: String(o.createdAt || '').slice(0, 10), courier: courierName(o.courier, [], o.tracking), parcel: o.isReturn ? 'Returned' : 'Delivered' });
+  }
+  if (force || !cache.paySeedAt || Date.now() - cache.paySeedAt > 6 * 3600000) {
+    found.push(...await shopifyParcels());
+    cache.paySeedAt = Date.now();
+  }
+  const changed = [];
+  for (const f of found) {
+    const old = rows.get(f.tracking);
+    if (!old) { const r = { ...f, source: '', paid: false }; rows.set(f.tracking, r); changed.push(r); continue; }
+    // Keep what we know, fill in what is missing (e.g. a report row without the order number)
+    let ch = false;
+    for (const k of ['order', 'orderDate', 'courier']) if (!old[k] && f[k]) { old[k] = f[k]; ch = true; }
+    if (old.parcel !== f.parcel && f.parcel === 'Returned') { old.parcel = 'Returned'; ch = true; }
+    if (!old.parcel) { old.parcel = f.parcel; ch = true; }
+    if (ch) changed.push(old);
+  }
+  return changed;
+}
+
+// ---------- Refresh: new parcels + PostEx payments ----------
+const running = new Map(); // shop -> { done, total, startedAt }
+export const payProgress = () => running.get(config.shop) || null;
+
+export async function refreshPayments({ force = false, max = 150 } = {}) {
+  const shop = config.shop;
+  if (running.has(shop)) return { skipped: true };
+  const prog = { done: 0, total: 0, startedAt: Date.now() };
+  running.set(shop, prog);
+  const out = { added: 0, checked: 0, paid: 0, errors: [] };
+  try {
+    const rows = await getPayments(shop);
+    const added = await addParcels(rows, force);
+    out.added = added.length;
+    await savePayments(shop, added);
+    const pxOn = getCouriers().find((c) => c.key === 'postex');
+    if (pxOn?.secrets.token) {
+      const due = [...rows.values()]
+        .filter((r) => isPostex(r) && !r.paid && r.source !== 'report' && (force || !r.checkedAt || Date.now() - new Date(r.checkedAt).getTime() > 3 * 3600000))
+        .sort((a, b) => String(a.checkedAt || '').localeCompare(String(b.checkedAt || '')))
+        .slice(0, max);
+      prog.total = due.length;
+      const token = pxOn.secrets.token;
+      let batch = [];
+      for (const r of due) {
+        try {
+          const [track, pay] = await Promise.all([
+            pxGet(`track-order/${encodeURIComponent(r.tracking)}`, token),
+            pxGet(`payment-status/${encodeURIComponent(r.tracking)}`, token).catch(() => null),
+          ]);
+          const v = readPostex(track, pay, r.parcel === 'Returned');
+          Object.assign(r, v, { source: 'PostEx API', checkedAt: new Date().toISOString(), error: '' });
+          out.checked++;
+          if (v.paid) out.paid++;
+        } catch (e) {
+          r.checkedAt = new Date().toISOString(); r.error = e.message.slice(0, 200);
+          if (out.errors.length < 5) out.errors.push(`${r.tracking}: ${r.error}`);
+        }
+        batch.push(r);
+        prog.done++;
+        if (batch.length >= 25) { await savePayments(shop, batch); batch = []; }
+        await wait(250);
+      }
+      await savePayments(shop, batch);
+    }
+  } catch (e) {
+    out.errors.push(e.message);
+  } finally {
+    running.delete(shop);
+  }
+  current().cache.payLast = { at: new Date().toISOString(), ...out };
+  return out;
+}
+
+// ---------- Upload of a courier payment report ----------
+// rows: [{ tracking, order, cod, charges, net, date, ref }]
+export async function importPayments(rowsIn, courier) {
+  const shop = config.shop;
+  const rows = await getPayments(shop);
+  const out = { saved: 0, newParcels: 0, skipped: 0, problems: [] };
+  const save = [];
+  for (const [i, x] of rowsIn.entries()) {
+    const tracking = TN(x.tracking).replace(/\s+/g, '');
+    const cod = money(x.cod); const charges = money(x.charges);
+    let net = money(x.net);
+    if (net == null && cod != null) net = cod - (charges || 0);
+    if (!tracking || net == null) {
+      out.skipped++;
+      if (out.problems.length < 30) out.problems.push(`Row ${i + 2}: ${!tracking ? 'no tracking number' : 'no amount'}`);
+      continue;
+    }
+    const old = rows.get(tracking);
+    if (!old) out.newParcels++;
+    const r = {
+      ...(old || { tracking }),
+      parcel: old?.parcel || (net < 0 ? 'Returned' : 'Delivered'),
+      courier: old?.courier || courier,
+      order: old?.order || String(x.order ?? '').trim().slice(0, 40),
+      cod, charges: charges ?? (cod != null ? Math.round((cod - net) * 100) / 100 : null), net,
+      paid: true, paidOn: toDate(x.date) || old?.paidOn || new Date().toISOString().slice(0, 10),
+      ref: String(x.ref ?? '').trim().slice(0, 80) || old?.ref || '', source: 'report', error: '',
+      checkedAt: new Date().toISOString(),
+    };
+    rows.set(tracking, r);
+    save.push(r);
+    out.saved++;
+  }
+  await savePayments(shop, save);
+  return out;
+}
+
+// ---------- Page data ----------
+export async function paymentsList() {
+  const rows = [...(await getPayments(config.shop)).values()];
+  return {
+    rows: rows.map((r) => ({
+      tracking: r.tracking, order: r.order || '', orderDate: r.orderDate || '', courier: r.courier || '', parcel: r.parcel || '',
+      cod: r.cod ?? null, charges: r.charges ?? null, net: r.net ?? null, paid: Boolean(r.paid), paidOn: r.paidOn || '',
+      ref: r.ref || '', source: r.source || '', error: r.error || '', checkedAt: r.checkedAt || '',
+    })),
+    postexOn: Boolean(postexToken()),
+    progress: payProgress(),
+    last: current().cache.payLast || null,
+  };
+}

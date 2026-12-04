@@ -42,7 +42,7 @@ export const orderNumber = (name) => Number((String(name || '').match(/\d+/) || 
 export const inRange = (name) => !config.startOrder || orderNumber(name) >= config.startOrder;
 
 // Start date: the START_ORDER's date (so it is always included), else LOOKBACK_DAYS
-async function sinceDate() {
+export async function sinceDate() {
   const cache = current().cache;
   const fallback = new Date(Date.now() - config.lookbackDays * 86400000).toISOString().slice(0, 10);
   if (!config.startOrder) return fallback;
@@ -309,7 +309,7 @@ export async function fixReturnedShipping() {
  * grouped by product with total quantity.
  */
 // Friendly courier name from the fulfillment's tracking company (or an order tag)
-function courierName(company, tags = [], number = '') {
+export function courierName(company, tags = [], number = '') {
   const match = (t) => {
     t = String(t || '').toLowerCase();
     if (/postex|post ex/.test(t)) return 'PostEx';

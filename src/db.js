@@ -62,6 +62,13 @@ export async function initDb() {
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (shop, key)
   )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS payments (
+    shop TEXT NOT NULL,
+    tracking TEXT NOT NULL,
+    data TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (shop, tracking)
+  )`);
 }
 
 const readFile = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } };
@@ -109,6 +116,7 @@ export async function deleteShop(shop) {
   else { const all = readFile(); delete all[shop]; writeFile(all); }
   await deleteShopReviews(shop);
   await deleteSnapshots(shop);
+  await deleteShopPayments(shop);
 }
 
 // ---------- Product reviews (not encrypted: they are public on the store anyway) ----------
@@ -218,4 +226,46 @@ export async function saveSnapshot(shop, key, data) {
 export async function deleteSnapshots(shop) {
   if (pool) { await pool.query('DELETE FROM snapshots WHERE shop=$1', [shop]); return; }
   try { const all = JSON.parse(fs.readFileSync(SFILE, 'utf8')); for (const k of Object.keys(all)) if (k.startsWith(shop + '|')) delete all[k]; fs.writeFileSync(SFILE, JSON.stringify(all)); } catch { /* none */ }
+}
+
+// ---------- Courier payments: one row per parcel (tracking number) ----------
+const PFILE = process.env.PAYMENTS_FILE || './payments.json';
+const readP = () => { try { return JSON.parse(fs.readFileSync(PFILE, 'utf8')); } catch { return {}; } };
+
+// -> Map(TRACKING -> row)
+export async function getPayments(shop) {
+  const out = new Map();
+  if (pool) {
+    for (const r of (await pool.query('SELECT tracking, data FROM payments WHERE shop=$1', [shop])).rows) {
+      try { out.set(r.tracking, JSON.parse(r.data)); } catch { /* skip bad row */ }
+    }
+    return out;
+  }
+  for (const [k, v] of Object.entries(readP())) if (k.startsWith(shop + '|')) out.set(k.slice(shop.length + 1), v);
+  return out;
+}
+
+// rows: [{ tracking, ... }] (tracking already upper case)
+export async function savePayments(shop, rows) {
+  if (!rows.length) return;
+  if (pool) {
+    for (let i = 0; i < rows.length; i += 200) {
+      const part = rows.slice(i, i + 200);
+      const args = [shop];
+      const vals = part.map((r) => { args.push(r.tracking, JSON.stringify(r)); return `($1,$${args.length - 1},$${args.length},NOW())`; });
+      await pool.query(`INSERT INTO payments (shop, tracking, data, updated_at) VALUES ${vals.join(',')}
+        ON CONFLICT (shop, tracking) DO UPDATE SET data=EXCLUDED.data, updated_at=NOW()`, args);
+    }
+    return;
+  }
+  const all = readP();
+  for (const r of rows) all[`${shop}|${r.tracking}`] = r;
+  fs.writeFileSync(PFILE, JSON.stringify(all));
+}
+
+export async function deleteShopPayments(shop) {
+  if (pool) { await pool.query('DELETE FROM payments WHERE shop=$1', [shop]); return; }
+  const all = readP();
+  for (const k of Object.keys(all)) if (k.startsWith(shop + '|')) delete all[k];
+  fs.writeFileSync(PFILE, JSON.stringify(all));
 }
