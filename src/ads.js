@@ -75,27 +75,60 @@ function adLinks(ad) {
     s.link_data?.link, s.video_data?.call_to_action?.value?.link, s.template_data?.link,
     ...(s.link_data?.child_attachments || []).map((x) => x.link),
     ...(c.asset_feed_spec?.link_urls || []).flatMap((x) => [x.website_url, x.display_url]),
+    // Ads made from an existing Facebook / Instagram post: the post's button link and attachments
+    ad.post?.call_to_action?.value?.link,
+    ...(ad.post?.attachments?.data || []).flatMap((a) => [a.unshimmed_url, a.url, ...(a.subattachments?.data || []).flatMap((x) => [x.unshimmed_url, x.url])]),
   ];
   return links.filter(Boolean).map(String);
 }
 
 async function adDetails(ids, token) {
   const out = new Map();
-  const rich = 'name,adset{name,destination_type},campaign{id,name,objective},creative{object_story_spec,asset_feed_spec,url_tags,link_url,object_url}';
+  // Try the full list of fields first; if Meta refuses one, ask again with fewer
+  const tries = [
+    'name,adset{name,destination_type},campaign{id,name,objective},creative{object_story_spec,asset_feed_spec,url_tags,link_url,object_url,effective_object_story_id,name,title,body}',
+    'name,adset{name,destination_type},campaign{id,name,objective},creative{object_story_spec,asset_feed_spec,url_tags,effective_object_story_id}',
+    'name,adset{name},campaign{id,name},creative{object_story_spec,url_tags}',
+    'name,creative{object_story_spec}',
+  ];
+  let level = 0;
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
-    let d;
-    try { d = await graph('', { ids: chunk.join(','), fields: rich }, token); }
-    catch { d = await graph('', { ids: chunk.join(','), fields: 'name,adset{name,destination_type},campaign{id,name,objective},creative{object_story_spec,url_tags}' }, token).catch(() => ({})); }
+    let d = null;
+    while (!d && level < tries.length) {
+      try { d = await graph('', { ids: chunk.join(','), fields: tries[level] }, token); }
+      catch (e) { console.warn('Meta ad details:', e.message); level++; }
+    }
     for (const [id, ad] of Object.entries(d || {})) out.set(id, ad);
+  }
+  // Ads made from existing posts: read the post's link (works only if Meta allows it; otherwise skipped)
+  const posts = [...new Set([...out.values()].map((a) => !adLinks(a).some((l) => /^https?:/i.test(l)) && a.creative?.effective_object_story_id).filter(Boolean))];
+  for (let i = 0; i < posts.length; i += 50) {
+    try {
+      const d = await graph('', { ids: posts.slice(i, i + 50).join(','), fields: 'call_to_action,attachments{url,unshimmed_url,subattachments{url,unshimmed_url}}' }, token);
+      for (const a of out.values()) if (d[a.creative?.effective_object_story_id]) a.post = d[a.creative.effective_object_story_id];
+    } catch { break; }
   }
   return out;
 }
 
-const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9؀-ۿ]+/g, ' ').trim();
+const norm = (s) => String(s || '').toLowerCase()
+  .replace(/(\d+(?:\.\d+)?)\s*-?\s*(kg|kgs|g|gm|gms|gram|grams|ml|ltr|litre|liter|l|pcs|pc|caps|capsules)\b/g, (_m, n, u) => ` ${n}${({ kgs: 'kg', gm: 'g', gms: 'g', gram: 'g', grams: 'g', ltr: 'l', litre: 'l', liter: 'l', pc: 'pcs', caps: 'capsules' })[u] || u} `)
+  .replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').replace(/\s+/g, ' ').trim();
+const STOP = new Set(['the', 'and', 'for', 'with', 'of', 'in', 'pack', 'new', 'best', 'pure', 'natural', 'organic', 'free', 'buy', 'sale', 'offer', 'ad', 'ads', 'video', 'image', 'reel', 'copy', 'campaign', 'set', 'pk', 'pakistan']);
+const words = (s) => norm(s).split(' ').filter((w) => (w.length >= 3 || /\d/.test(w)) && !STOP.has(w));
+
+// Words of each product title, weighted: a word used by only one product counts most
+export function productIndex(list) {
+  const df = new Map();
+  const tok = list.map((p) => [...new Set(words(p.title))]);
+  for (const t of tok) for (const w of t) df.set(w, (df.get(w) || 0) + 1);
+  const common = Math.max(3, list.length * 0.4);
+  return list.map((p, i) => ({ p, words: tok[i].filter((w) => df.get(w) < common).map((w) => ({ w, wt: 1 / df.get(w), size: /\d/.test(w) })) }));
+}
 
 // Which product an ad is for: your own link > campaign link > product link in the ad > product name in the ad/campaign name
-function matchProduct(ad, links, products) {
+export function matchProduct(ad, links, products) {
   const own = links[`ad:${ad.id}`];
   if (own) return own === 'none' ? { id: 'none', by: 'you' } : { id: own, by: 'you' };
   const camp = links[`campaign:${ad.campaignId}`];
@@ -110,7 +143,21 @@ function matchProduct(ad, links, products) {
     const t = norm(p.title);
     if (t.length >= 4 && names.includes(t) && (!best || t.length > norm(best.title).length)) best = p;
   }
-  return best ? { id: best.id, by: 'name' } : null;
+  if (best) return { id: best.id, by: 'name' };
+  // Product words in the ad / ad set / campaign name or the link (e.g. "Multigrain" -> Virsa Multigrain Flour)
+  const have = new Set(words([ad.name, ad.adset, ad.campaign, ...ad.links.map((l) => l.replace(/^https?:\/\/[^/]+/i, ''))].join(' ')));
+  let top = [];
+  for (const x of products.index) {
+    let score = 0, key = 0;
+    for (const w of x.words) if (have.has(w.w)) { score += w.size ? w.wt * 0.5 : w.wt; if (!w.size) key++; }
+    if (!key) continue; // a size like "5kg" alone is not enough
+    if (!top.length || score > top[0].score + 1e-9) top = [{ x, score }];
+    else if (Math.abs(score - top[0].score) < 1e-9) top.push({ x, score });
+  }
+  if (!top.length) return null;
+  // Same score (e.g. "Multigrain" fits 2kg and 5kg): take the one with the most orders
+  top.sort((a, b) => (products.orders.get(b.x.p.id) || 0) - (products.orders.get(a.x.p.id) || 0));
+  return { id: top[0].x.p.id, by: top.length > 1 ? 'guess' : 'words' };
 }
 
 // Shopify orders in the date range, per product (from the start order onwards, like the rest of the app)
@@ -180,29 +227,40 @@ async function shopifyByProduct(from, to) {
 const r2 = (x) => Math.round(x * 100) / 100;
 
 // Shopify "Cost per item" of every variant -> Map(variantId -> cost). Empty map if Shopify does not allow it.
-async function variantCosts() {
-  const out = new Map();
-  const titles = new Map();
-  let after = null, n = 0;
-  try {
-    do {
-      const d = await gql(
-        `query($after:String){ productVariants(first:250, after:$after){ pageInfo{ hasNextPage endCursor } nodes{ id title inventoryItem{ unitCost{ amount } } } } }`,
-        { after }
-      );
-      for (const v of d.productVariants.nodes) {
-        titles.set(v.id.split('/').pop(), v.title);
-        const c = v.inventoryItem?.unitCost?.amount;
-        if (c != null && Number(c) > 0) out.set(v.id.split('/').pop(), Number(c));
+// Fresh "Cost per item" for the sold variants (read on every report, so a cost saved in Shopify shows at once).
+// Bundles (e.g. "Skin Care Duo") have no cost of their own: their cost = the cost of the items inside.
+async function soldVariantCosts(ids) {
+  const costs = new Map(), titles = new Map(), bundles = new Set(), deleted = new Set();
+  const withParts = `nodes(ids:$ids){ ... on ProductVariant { id title inventoryItem{ unitCost{ amount } } requiresComponents
+    productVariantComponents(first:10){ nodes{ quantity productVariant{ inventoryItem{ unitCost{ amount } } } } } } }`;
+  const simple = `nodes(ids:$ids){ ... on ProductVariant { id title inventoryItem{ unitCost{ amount } } } }`;
+  let fields = withParts, error = '';
+  for (let i = 0; i < ids.length; i += 25) {
+    const chunk = ids.slice(i, i + 25);
+    let d;
+    try { d = await gql(`query($ids:[ID!]!){ ${fields} }`, { ids: chunk.map((v) => `gid://shopify/ProductVariant/${v}`) }); }
+    catch (e) {
+      if (fields === withParts) { fields = simple; i -= 25; continue; }
+      error = /access|scope|permission/i.test(e.message) ? 'Shopify did not allow reading "Cost per item". Type the cost per piece in the table instead.' : e.message.slice(0, 200);
+      break;
+    }
+    d.nodes.forEach((n, k) => {
+      const v = chunk[k];
+      if (!n) { deleted.add(v); return; }
+      titles.set(v, n.title);
+      const own = Number(n.inventoryItem?.unitCost?.amount);
+      if (own > 0) { costs.set(v, own); return; }
+      const parts = n.productVariantComponents?.nodes || [];
+      if (n.requiresComponents || parts.length) {
+        bundles.add(v);
+        const each = parts.map((c) => Number(c.productVariant?.inventoryItem?.unitCost?.amount) * (c.quantity || 1));
+        if (parts.length && each.every((x) => x > 0)) costs.set(v, each.reduce((a, b) => a + b, 0));
       }
-      n += d.productVariants.nodes.length;
-      after = d.productVariants.pageInfo.hasNextPage ? d.productVariants.pageInfo.endCursor : null;
-    } while (after && n < 50000);
-    return { costs: out, titles, error: '' };
-  } catch (e) {
-    return { costs: out, titles, error: /access|scope|permission/i.test(e.message) ? 'Shopify did not allow reading "Cost per item". Type the cost per piece in the table instead.' : e.message.slice(0, 200) };
+    });
   }
+  return { costs, titles, bundles, deleted, error };
 }
+
 
 export async function adsReport(from, to, refresh = false) {
   const ads = current().settings.ads || {};
@@ -216,7 +274,10 @@ export async function adsReport(from, to, refresh = false) {
     cache.ads.set(`${from}|${to}|`, hit);
     promise.catch(() => cache.ads.delete(`${from}|${to}|`));
   }
-  return compute(await hit.promise, ads.links || {}, ads);
+  const raw = await hit.promise;
+  const ids = [...new Set([...raw.byP.values()].flatMap((p) => Object.keys(p.variants)).filter(Boolean))];
+  const vc = await soldVariantCosts(ids);
+  return compute({ ...raw, variantCosts: vc.costs, variantTitles: vc.titles, bundles: vc.bundles, deletedVariants: vc.deleted, costError: vc.error }, ads.links || {}, ads);
 }
 
 export function clearAdsCache() { current().cache.ads?.clear(); }
@@ -257,10 +318,9 @@ async function fetchRaw(settings, from, to) {
 
   // 2. Products + orders (Shopify)
   const list = await allProducts();
-  const products = { list, byId: new Map(list.map((p) => [p.id, p])), byHandle: new Map(list.map((p) => [p.handle.toLowerCase(), p])) };
+  const products = { list, index: productIndex(list), byId: new Map(list.map((p) => [p.id, p])), byHandle: new Map(list.map((p) => [p.handle.toLowerCase(), p])) };
   const { byP, currency: shopCurrency, totals: orderTotals } = await shopifyByProduct(since, until);
-  const vc = await variantCosts();
-  return { since, until, accounts, rows, list, products, byP, shopCurrency, variantCosts: vc.costs, variantTitles: vc.titles, costError: vc.error, orderTotals };
+  return { since, until, accounts, rows, list, products, byP, shopCurrency, orderTotals };
 }
 
 function compute(raw, links, settings = {}) {
@@ -268,6 +328,7 @@ function compute(raw, links, settings = {}) {
   const fees = { delivery: Number(settings.fees?.delivery) || 0, ret: Number(settings.fees?.ret) || 0, codPct: Number(settings.fees?.codPct) || 0 };
   const { since, until, accounts, list, products, byP, shopCurrency } = raw;
   const rows = raw.rows.map((r) => ({ ...r }));
+  products.orders ||= new Map([...byP].map(([id, x]) => [id, x.orders]));
   // 3. Ad -> product
   const per = new Map();
   const blank = (id, title, handle) => ({ id, title, handle, spend: 0, ads: 0, metaPurchases: 0, metaValue: 0, orders: 0, delivered: 0, returned: 0, cancelled: 0, pending: 0, qty: 0, sales: 0, deliveredSales: 0, pendingSales: 0, deliveredQty: 0, delShare: 0, retShare: 0, variants: {} });
@@ -311,7 +372,7 @@ function compute(raw, links, settings = {}) {
       const shop = raw.variantCosts?.get(v);
       const cost = mine > 0 ? mine : shop ?? null;
       if (cost == null) missing = true; else x.productCost += cost * d.qty;
-      x.breakdown.push({ id: v, variant: raw.variantTitles?.get(v) || 'Other variant', qty: d.qty, sales: r2(d.sales), cost, costFrom: mine > 0 ? 'you' : shop != null ? 'shopify' : '', shopifyCost: shop ?? null, productCost: cost == null ? null : r2(cost * d.qty) });
+      x.breakdown.push({ id: v, variant: raw.variantTitles?.get(v) || (raw.deletedVariants?.has(v) ? 'Deleted variant (old orders)' : 'Other variant'), bundle: Boolean(raw.bundles?.has(v)), qty: d.qty, sales: r2(d.sales), cost, costFrom: mine > 0 ? 'you' : shop != null ? 'shopify' : '', shopifyCost: shop ?? null, productCost: cost == null ? null : r2(cost * d.qty) });
     }
     x.breakdown.sort((a, b) => b.qty - a.qty);
     const single = x.breakdown.length === 1 ? x.breakdown[0] : null;
@@ -348,6 +409,7 @@ function compute(raw, links, settings = {}) {
     totals: t, products: out, fees, costError: raw.costError || '',
     ads: rows.filter((r) => r.spend > 0).sort((a, b) => b.spend - a.spend).map(({ links: l, ...r }) => ({ ...r, spend: r2(r.spend), link: l.find((x) => /^https?:/.test(x)) || '' })),
     links,
+    withLink: rows.filter((r) => r.spend > 0 && r.links.some((l) => /^https?:/i.test(l))).length,
     productList: list.map((p) => ({ id: p.id, title: p.title })).sort((a, b) => a.title.localeCompare(b.title)),
   };
 }

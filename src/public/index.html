@@ -310,12 +310,20 @@
       <p class="desc"><b>Real ROAS</b> = sales of <b>delivered</b> orders ÷ ad spend (returns and cancelled orders do not count). <b>Expected</b> = if parcels still on the way are delivered at this product's own delivery rate. Orders = all store orders with this product in these dates.</p>
       <div class="scroll" style="max-height:560px;overflow:auto"><table><thead><tr><th>Product</th><th>Ad spend</th><th>Orders</th><th>Delivered</th><th>Returned</th><th>On the way</th><th>Delivery %</th><th>Delivered sales</th><th>Cost / delivered</th><th>Real ROAS</th><th>Expected</th><th>Meta says</th></tr></thead><tbody id="adsBody"></tbody></table></div>
     </div>
+    <div class="card" id="adsCamps" hidden>
+      <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
+        <div class="row" style="gap:10px"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg></span><h2>Link campaigns to products (easiest)</h2></div>
+        <div class="row"><span class="pill btn sel" data-cf="">All</span><span class="pill btn" data-cf="un">Not linked</span></div>
+      </div>
+      <p class="desc">Pick the product each campaign sells, once. All its ads (now and later) count for that product. Leave "Automatic" if the app already found the right product. <span id="linkInfo"></span></p>
+      <div class="scroll" style="max-height:520px;overflow:auto"><table><thead><tr><th>Campaign</th><th>Ad spend</th><th>Ads</th><th>App found</th><th>Product for this campaign</th></tr></thead><tbody id="campBody"></tbody></table></div>
+    </div>
     <div class="card" id="adsAds" hidden>
       <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
-        <div class="row" style="gap:10px"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span><h2>Which ad is for which product</h2></div>
+        <div class="row" style="gap:10px"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span><h2>Each ad (only if one campaign sells many products)</h2></div>
         <div class="row"><span class="pill btn sel" data-af="">All</span><span class="pill btn" data-af="un">Not linked</span><input id="adsAdSearch" class="search" placeholder="Search ad or campaign" /></div>
       </div>
-      <p class="desc">The app links each ad by itself: first the <b>product link</b> in the ad (…/products/…), then the <b>product name</b> in the ad, ad set or campaign name. If it is wrong or empty, pick the product here. "Whole campaign" links every ad in that campaign.</p>
+      <p class="desc">Usually you do not need this part: use "Link campaigns to products" above. The app links each ad by itself from the <b>product link</b> in the ad, or from <b>product words</b> in the ad, ad set or campaign name (e.g. "canola", "d3", "multigrain"). Change one ad here only if a campaign sells several products. "Product" = this ad only, "Whole campaign" = all ads in its campaign.</p>
       <div class="scroll" style="max-height:560px;overflow:auto"><table><thead><tr><th>Campaign / ad</th><th>Ad spend</th><th>Meta purchases</th><th>Product</th><th>Linked by</th><th>Whole campaign</th></tr></thead><tbody id="adsAdBody"></tbody></table></div>
     </div>
     <details class="card" id="revImport" hidden>
@@ -946,7 +954,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       adsMsg.textContent = `${r.from} to ${r.to} · ${r.accounts.map(a => a.name).join(', ')}`;
       adsWarn.textContent = r.currencyWarning || '';
       const t = r.totals, cur = r.shopCurrency || r.adCurrency;
-      adsStats.hidden = adsProd.hidden = adsAds.hidden = adsProfitStats.hidden = adsProfit.hidden = false; adsCsv.hidden = false;
+      adsStats.hidden = adsProd.hidden = adsAds.hidden = adsProfitStats.hidden = adsProfit.hidden = adsCamps.hidden = false; adsCsv.hidden = false;
       feeDel.value = r.fees.delivery || ''; feeRet.value = r.fees.ret || ''; feeCod.value = r.fees.codPct || '';
       feeSum.textContent = r.fees.delivery || r.fees.ret || r.fees.codPct ? `delivery ${r.fees.delivery}, return ${r.fees.ret}, COD ${r.fees.codPct}%` : 'not set (click to add)';
       if (!r.fees.delivery && !r.fees.ret) feeBox.open = true;
@@ -963,12 +971,12 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       aDel.textContent = t.delivered.toLocaleString(); aDelSub.textContent = (t.deliveryRate != null ? t.deliveryRate + '% delivery rate · ' : '') + money(t.deliveredSales, cur);
       aRet.textContent = t.returned.toLocaleString(); aRetSub.textContent = t.deliveryRate != null ? (100 - t.deliveryRate).toFixed(1) + '% return rate' : '';
       aRoas.textContent = x(t.realRoas); aRoasSub.textContent = `Expected ${x(t.expectedRoas)} · Meta says ${x(t.metaRoas)}`;
-      renderProducts(); renderAds(); renderProfit();
+      renderProducts(); renderAds(); renderProfit(); renderCamps();
     }
     function renderProfit() {
       const q = adsSearch.value.trim().toLowerCase(), cur = AD.shopCurrency || AD.adCurrency;
       // Cost box for one size / variant: the real cost (yours, else Shopify "Cost per item"), never an average
-      const costBox = b => `<input type="number" min="0" data-cost="${b.id}" value="${b.costFrom === 'you' ? b.cost : ''}" placeholder="${b.shopifyCost != null ? Math.round(b.shopifyCost).toLocaleString() + ' (Shopify)' : 'Not set'}" style="width:140px${b.cost == null ? ';border-color:var(--bad)' : ''}" />`;
+      const costBox = b => `<input type="number" min="0" data-cost="${b.id}" value="${b.costFrom === 'you' ? b.cost : ''}" placeholder="${b.shopifyCost != null ? Math.round(b.shopifyCost).toLocaleString() + ' (Shopify)' : 'Not set'}" style="width:140px${b.cost == null ? ';border-color:var(--bad)' : ''}" />${b.bundle ? `<div class="muted" style="font-size:12px">${b.shopifyCost != null ? 'Bundle: cost of the items inside' : 'Bundle: add Cost per item on the products inside it'}</div>` : ''}`;
       const rows = [];
       for (const p of AD.products.filter(p => !q || p.title.toLowerCase().includes(q)).sort((a, b) => (b.costMissing - a.costMissing) || (b.profit - a.profit))) {
         const br = p.breakdown || [];
@@ -1002,14 +1010,44 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     function renderProducts() {
       const q = adsSearch.value.trim().toLowerCase(), cur = AD.shopCurrency || AD.adCurrency;
       adsBody.innerHTML = AD.products.filter(p => !q || p.title.toLowerCase().includes(q)).map(p => `<tr${p.id ? '' : ' style="background:var(--warn-soft)"'}>
-        <td style="white-space:normal;min-width:180px"><b>${esc(p.title)}</b>${p.id ? `<div class="muted" style="font-size:12px">${p.ads} ad(s)</div>` : (p.kind === 'message' ? '<div class="muted" style="font-size:12px">No product link. Counted in total ad cost and profit. Pick a product below if one campaign sells one product.</div>' : '<div class="muted" style="font-size:12px">Link these below</div>')}</td>
+        <td style="white-space:normal;min-width:180px"><b>${esc(p.title)}</b>${p.id ? `<div class="muted" style="font-size:12px">${p.ads} ad(s)</div>` : (p.kind === 'message' ? '<div class="muted" style="font-size:12px">No product link. Counted in total ad cost and profit. Pick a product below if one campaign sells one product.</div>' : '<div style="font-size:12px"><a href="#" onclick="adsCamps.scrollIntoView({behavior:\'smooth\'});return false">Link these to products</a></div>')}</td>
         <td>${p.spend ? money(p.spend, AD.adCurrency) : '<span class="muted">no ads</span>'}</td><td>${p.orders}${p.cancelled ? `<div class="muted" style="font-size:12px">${p.cancelled} cancelled</div>` : ''}</td>
         <td class="del">${p.delivered}</td><td class="ret">${p.returned}</td><td>${p.pending}</td><td>${p.deliveryRate == null ? '-' : p.deliveryRate + '%'}</td>
         <td>${money(p.deliveredSales, cur)}</td><td>${money(p.costPerDelivered, AD.adCurrency)}</td>
         <td class="${roasCls(p.realRoas)}"><span class="chip">${x(p.realRoas)}</span></td><td>${x(p.expectedRoas)}</td><td class="muted">${x(p.metaRoas)}</td></tr>`).join('')
         || '<tr><td colspan="12" class="muted">No ad spend or orders in these dates</td></tr>';
     }
-    const byText = { link: 'Product link in ad', name: 'Name in ad', you: 'You', campaign: 'Campaign (you)', message: 'Message ad (WhatsApp / Messenger)' };
+    let CF = '';
+    function renderCamps() {
+      const by = new Map();
+      for (const a of AD.ads) {
+        const c = by.get(a.campaignId) || { id: a.campaignId, name: a.campaign, spend: 0, ads: 0, found: new Map(), unlinked: 0 };
+        c.spend += a.spend; c.ads++;
+        if (a.productTitle) c.found.set(a.productTitle, (c.found.get(a.productTitle) || 0) + a.spend);
+        else if (a.matchedBy === 'message') c.found.set('Message ad', (c.found.get('Message ad') || 0) + a.spend);
+        else if (a.productId !== 'none') c.unlinked++;
+        by.set(a.campaignId, c);
+      }
+      const list = [...by.values()].filter(c => !CF || c.unlinked).sort((a, b) => b.spend - a.spend);
+      linkInfo.textContent = `(${AD.withLink} of ${AD.ads.length} ads have a website link Meta shares with the app.)`;
+      const opts = sel => `<option value="">Automatic</option><option value="none"${sel === 'none' ? ' selected' : ''}>Not a product ad</option>` + AD.productList.map(p => `<option value="${p.id}"${sel === p.id ? ' selected' : ''}>${esc(p.title)}</option>`).join('');
+      campBody.innerHTML = list.map(c => {
+        const sel = AD.links['campaign:' + c.id] || '';
+        const found = [...c.found].sort((a, b) => b[1] - a[1]).map(([t]) => esc(t)).join(', ');
+        return `<tr${!sel && c.unlinked ? ' style="background:var(--warn-soft)"' : ''}><td style="white-space:normal;min-width:200px"><b>${esc(c.name)}</b></td><td>${money(r2(c.spend), AD.adCurrency)}</td><td>${c.ads}</td>
+          <td style="white-space:normal;max-width:260px">${sel ? '<span class="muted">-</span>' : (found || '') + (c.unlinked ? `${found ? '<br>' : ''}<span class="err">${c.unlinked} ad(s) not linked</span>` : '')}</td>
+          <td><select data-key="campaign:${c.id}" style="max-width:260px">${opts(sel)}</select></td></tr>`;
+      }).join('') || '<tr><td colspan="5" class="muted">Every campaign is linked</td></tr>';
+      campBody.querySelectorAll('select').forEach(s => s.onchange = async () => {
+        s.disabled = true; adsMsg.textContent = 'Saving link...';
+        const r = await api('/api/ads/link', { method: 'POST', body: JSON.stringify({ key: s.dataset.key, productId: s.value }) });
+        if (r.error) { adsWarn.textContent = r.error; s.disabled = false; return; }
+        loadAds();
+      });
+    }
+    const r2 = v => Math.round(v * 100) / 100;
+    document.querySelectorAll('[data-cf]').forEach(b => b.onclick = () => { CF = b.dataset.cf; document.querySelectorAll('[data-cf]').forEach(y => y.classList.toggle('sel', y === b)); AD && renderCamps(); });
+    const byText = { link: 'Product link in ad', name: 'Name in ad', words: 'Product words in ad name', guess: 'Best guess from ad name (check)', you: 'You', campaign: 'Campaign (you)', message: 'Message ad (WhatsApp / Messenger)' };
     function renderAds() {
       const q = adsAdSearch.value.trim().toLowerCase();
       const opts = sel => `<option value="">Automatic</option><option value="none"${sel === 'none' ? ' selected' : ''}>Not a product ad</option>` + AD.productList.map(p => `<option value="${p.id}"${sel === p.id ? ' selected' : ''}>${esc(p.title)}</option>`).join('');
@@ -1047,7 +1085,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     adsOff.onclick = async () => {
       await api('/api/ads/settings', { method: 'POST', body: JSON.stringify({ disconnect: true }) });
       adsSetMsg.textContent = 'Disconnected. The token was deleted.';
-      adsStats.hidden = adsProd.hidden = adsAds.hidden = adsProfitStats.hidden = adsProfit.hidden = true;
+      adsStats.hidden = adsProd.hidden = adsAds.hidden = adsProfitStats.hidden = adsProfit.hidden = adsCamps.hidden = true;
       loadAdsSettings();
     };
     adsCsv.onclick = () => {
