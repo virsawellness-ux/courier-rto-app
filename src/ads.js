@@ -4,6 +4,18 @@
 import { config, current } from './config.js';
 import { gql, inRange } from './shopify.js';
 import { allProducts } from './reviews.js';
+import { getSnapshot, saveSnapshot } from './db.js';
+
+// Saved copy of the Meta + Shopify data (Maps turned into lists so it can be stored)
+const pack = (raw) => ({ ...raw, products: undefined, byP: [...raw.byP] });
+const unpack = (d) => ({
+  ...d, byP: new Map(d.byP),
+  products: { list: d.list, index: productIndex(d.list), byId: new Map(d.list.map((p) => [p.id, p])), byHandle: new Map(d.list.map((p) => [p.handle.toLowerCase(), p])) },
+});
+// "Last N days" (same dates the page uses)
+export const presetDates = (n) => [new Date(Date.now() - (n - 1) * 86400000).toISOString().slice(0, 10), new Date().toISOString().slice(0, 10)];
+export const PRESETS = [7, 14, 30, 60];
+const FRESH = 15 * 60 * 1000; // older than 15 min: show it at once, update it in the background
 
 const GRAPH = `https://graph.facebook.com/${process.env.META_API_VERSION || 'v25.0'}`;
 
@@ -262,22 +274,52 @@ async function soldVariantCosts(ids) {
 }
 
 
-export async function adsReport(from, to, refresh = false) {
+// Load fresh data for a preset ("Last 30 days") and save it. One at a time per store and preset.
+export function refreshPreset(n) {
+  const c = current();
+  c.cache.presetJobs ||= new Map();
+  if (c.cache.presetJobs.has(n)) return c.cache.presetJobs.get(n);
+  const [from, to] = presetDates(n);
+  const job = fetchRaw(c.settings.ads || {}, from, to)
+    .then(async (raw) => { await saveSnapshot(c.shop, `ads:${n}`, pack(raw)); c.cache.ads?.clear(); return raw; })
+    .finally(() => c.cache.presetJobs.delete(n));
+  c.cache.presetJobs.set(n, job);
+  return job;
+}
+
+export async function adsReport(from, to, refresh = false, preset = 0) {
   const ads = current().settings.ads || {};
   if (!ads.token || !ads.accounts?.length) return { connected: false };
   const cache = current().cache;
   cache.ads ||= new Map();
-  let hit = cache.ads.get(`${from}|${to}|`);
-  if (refresh || !hit || Date.now() - hit.at > 10 * 60 * 1000) {
-    const promise = fetchRaw(ads, from, to);
-    hit = { at: Date.now(), promise };
-    cache.ads.set(`${from}|${to}|`, hit);
-    promise.catch(() => cache.ads.delete(`${from}|${to}|`));
+  let raw = null, savedAt = Date.now(), updating = false;
+  if (PRESETS.includes(preset)) {
+    // Saved copy: open at once. If it is old, update it in the background.
+    const snap = refresh ? null : await getSnapshot(current().shop, `ads:${preset}`).catch(() => null);
+    if (snap) {
+      raw = unpack(snap.data); savedAt = snap.at;
+      if (Date.now() - snap.at > FRESH || raw.until !== presetDates(preset)[1]) {
+        updating = true;
+        refreshPreset(preset).catch((e) => console.warn('Ads refresh failed', current().shop, e.message));
+      }
+    } else {
+      raw = await refreshPreset(preset);
+    }
+  } else {
+    let hit = cache.ads.get(`${from}|${to}|`);
+    if (refresh || !hit || Date.now() - hit.at > 10 * 60 * 1000) {
+      const promise = fetchRaw(ads, from, to);
+      hit = { at: Date.now(), promise };
+      cache.ads.set(`${from}|${to}|`, hit);
+      promise.catch(() => cache.ads.delete(`${from}|${to}|`));
+    }
+    raw = await hit.promise;
+    savedAt = hit.at;
   }
-  const raw = await hit.promise;
   const ids = [...new Set([...raw.byP.values()].flatMap((p) => Object.keys(p.variants)).filter(Boolean))];
   const vc = await soldVariantCosts(ids);
-  return compute({ ...raw, variantCosts: vc.costs, variantTitles: vc.titles, bundles: vc.bundles, deletedVariants: vc.deleted, costError: vc.error }, ads.links || {}, ads);
+  const out = compute({ ...raw, variantCosts: vc.costs, variantTitles: vc.titles, bundles: vc.bundles, deletedVariants: vc.deleted, costError: vc.error }, ads.links || {}, ads);
+  return { ...out, savedAt, updating };
 }
 
 export function clearAdsCache() { current().cache.ads?.clear(); }

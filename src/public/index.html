@@ -942,16 +942,21 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       const d = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
       return [d(Number(v) - 1), d(0)];
     }
-    async function loadAds(refresh) {
+    let POLL = null;
+    const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' hours ago'; };
+    async function loadAds(refresh, quiet) {
       const [from, to] = range();
-      adsMsg.textContent = 'Loading from Meta and Shopify... (first time can take a minute)'; adsWarn.textContent = '';
+      const preset = adsRange.value === 'custom' ? '' : adsRange.value;
+      clearTimeout(POLL);
+      if (!quiet) { adsMsg.textContent = refresh ? 'Loading fresh numbers from Meta and Shopify... (can take a minute)' : 'Loading...'; adsWarn.textContent = ''; }
       adsGo.disabled = adsRefresh.disabled = true;
-      const r = await api(`/api/ads/report?from=${from}&to=${to}${refresh ? '&refresh=1' : ''}`).catch(e => ({ error: e.message }));
+      const r = await api(`/api/ads/report?from=${from}&to=${to}${preset ? '&preset=' + preset : ''}${refresh ? '&refresh=1' : ''}`).catch(e => ({ error: e.message }));
       adsGo.disabled = adsRefresh.disabled = false;
       if (r.error) { adsMsg.textContent = ''; adsWarn.textContent = r.error; return; }
       if (!r.connected) { adsMsg.textContent = 'Connect your ad account first.'; return; }
       AD = r;
-      adsMsg.textContent = `${r.from} to ${r.to} · ${r.accounts.map(a => a.name).join(', ')}`;
+      adsMsg.textContent = `${r.from} to ${r.to} · ${r.accounts.map(a => a.name).join(', ')} · updated ${ago(r.savedAt)}${r.updating ? ' · getting new numbers in the background...' : ''}`;
+      if (r.updating) POLL = setTimeout(() => loadAds(false, true), 40000);
       adsWarn.textContent = r.currencyWarning || '';
       const t = r.totals, cur = r.shopCurrency || r.adCurrency;
       adsStats.hidden = adsProd.hidden = adsAds.hidden = adsProfitStats.hidden = adsProfit.hidden = adsCamps.hidden = false; adsCsv.hidden = false;

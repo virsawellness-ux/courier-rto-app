@@ -7,8 +7,8 @@ import { base, config, getCouriers, mergeSettings, runForShop, DEFAULT_SETTINGS,
 import { runSync, runImport, getState, dropState } from './sync.js';
 import { trackAny } from './couriers.js';
 import { shopName, productReport, gql, orderCheck, ordersBeforeStart } from './shopify.js';
-import { initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
-import { adsReport, checkAccounts, cleanAccounts, clearAdsCache } from './ads.js';
+import { deleteSnapshots, initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
+import { adsReport, checkAccounts, cleanAccounts, clearAdsCache, refreshPreset } from './ads.js';
 import { productInfo, syncProduct, allProducts, uploadPhoto, photosFromUrls, resolvePhotos, deletePhotos, orderHasProduct, NS as REVIEWS_NS } from './reviews.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -158,6 +158,10 @@ async function runAll() {
       try {
         const ctx = await loadCtx(shop);
         if (ctx?.accessToken) await runForShop(ctx, runSync);
+        // Keep the Ads ROAS page ready (saved copy, so it opens at once)
+        if (ctx?.accessToken && ctx.settings.ads?.token) {
+          for (const n of [30, 7]) await runForShop(ctx, () => refreshPreset(n)).catch((e) => console.warn('Ads snapshot failed', shop, e.message));
+        }
       } catch (e) { console.error('Sync failed', shop, e.message); }
     }
   } catch (e) { console.error('runAll failed', e.message); }
@@ -410,7 +414,7 @@ async function saveAds(req, ads, clear = true) {
   const settings = { ...(rec.settings || {}), ads };
   await saveShop(req.ctx.shop, { ...rec, settings, shop: undefined, active: undefined });
   req.ctx.settings = mergeSettings(settings);
-  if (clear) clearAdsCache();
+  if (clear) { clearAdsCache(); await deleteSnapshots(req.ctx.shop).catch(() => {}); }
 }
 
 app.get('/api/ads/settings', requireShop, (req, res) => {
@@ -431,7 +435,7 @@ app.post('/api/ads/settings', requireShop, async (req, res) => {
 });
 
 app.get('/api/ads/report', requireShop, async (req, res) => {
-  try { res.json(await adsReport(String(req.query.from || ''), String(req.query.to || ''), req.query.refresh === '1')); }
+  try { res.json(await adsReport(String(req.query.from || ''), String(req.query.to || ''), req.query.refresh === '1', Number(req.query.preset) || 0)); }
   catch (e) { res.status(400).json({ error: e.message }); }
 });
 

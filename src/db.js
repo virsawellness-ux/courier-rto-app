@@ -55,6 +55,13 @@ export async function initDb() {
   await pool.query(`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS photos TEXT NOT NULL DEFAULT '[]'`);
   await pool.query('ALTER TABLE reviews ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT FALSE');
   await pool.query(`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS variant TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS snapshots (
+    shop TEXT NOT NULL,
+    key TEXT NOT NULL,
+    data TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (shop, key)
+  )`);
 }
 
 const readFile = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } };
@@ -101,6 +108,7 @@ export async function deleteShop(shop) {
   if (pool) await pool.query('DELETE FROM shops WHERE shop=$1', [shop]);
   else { const all = readFile(); delete all[shop]; writeFile(all); }
   await deleteShopReviews(shop);
+  await deleteSnapshots(shop);
 }
 
 // ---------- Product reviews (not encrypted: they are public on the store anyway) ----------
@@ -182,4 +190,32 @@ export async function deleteReview(shop, id) {
 export async function deleteShopReviews(shop) {
   if (pool) { await pool.query('DELETE FROM reviews WHERE shop=$1', [shop]); return; }
   const d = readR(); d.list = d.list.filter((x) => x.shop !== shop); writeR(d);
+}
+
+// ---------- Saved reports (so pages open instantly; refreshed in the background) ----------
+const SFILE = process.env.SNAPSHOT_FILE || './snapshots.json';
+export async function getSnapshot(shop, key) {
+  if (pool) {
+    const r = (await pool.query('SELECT data, updated_at FROM snapshots WHERE shop=$1 AND key=$2', [shop, key])).rows[0];
+    return r ? { data: decrypt(r.data), at: new Date(r.updated_at).getTime() } : null;
+  }
+  try { const r = JSON.parse(fs.readFileSync(SFILE, 'utf8'))[`${shop}|${key}`]; return r ? { data: decrypt(r.data), at: r.at } : null; } catch { return null; }
+}
+
+export async function saveSnapshot(shop, key, data) {
+  const enc = encrypt(data);
+  if (pool) {
+    await pool.query(`INSERT INTO snapshots (shop, key, data, updated_at) VALUES ($1,$2,$3,NOW())
+      ON CONFLICT (shop, key) DO UPDATE SET data=$3, updated_at=NOW()`, [shop, key, enc]);
+    return;
+  }
+  let all = {};
+  try { all = JSON.parse(fs.readFileSync(SFILE, 'utf8')); } catch { /* new file */ }
+  all[`${shop}|${key}`] = { data: enc, at: Date.now() };
+  fs.writeFileSync(SFILE, JSON.stringify(all));
+}
+
+export async function deleteSnapshots(shop) {
+  if (pool) { await pool.query('DELETE FROM snapshots WHERE shop=$1', [shop]); return; }
+  try { const all = JSON.parse(fs.readFileSync(SFILE, 'utf8')); for (const k of Object.keys(all)) if (k.startsWith(shop + '|')) delete all[k]; fs.writeFileSync(SFILE, JSON.stringify(all)); } catch { /* none */ }
 }
