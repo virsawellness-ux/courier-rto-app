@@ -94,8 +94,50 @@ export async function postexRaw(tn) {
   return { track, pay, read: readPostex(track, pay, false) };
 }
 
+// ---------- M&P: their public CN tracking API (no key) also shows COD, courier invoice and payment ----------
+// Fields from the M&P COD API manual, section 6.1: CODAmount, AmountInvoiced / CNTrackingInvDetail[].AmountInvoiced,
+// PaymentID, PaymentDate, AmountPaid, InstrumentNumber, AdjustedPaymentID, AdjustedPaymentDate
+const MNP_URL = 'https://tracking.mulphilog.com.pk/api/CNTracking?consignment={tn}&id=4';
+async function mnpGet(tn) {
+  const res = await fetch(MNP_URL.replace('{tn}', encodeURIComponent(tn)), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`M&P HTTP ${res.status}: ${text.slice(0, 200)}`);
+  try { return JSON.parse(text); } catch { throw new Error('M&P gave no data: ' + text.slice(0, 150)); }
+}
+
+export function readMnp(json, isReturn) {
+  const first = Array.isArray(json) ? json[0] : json;
+  const d = first?.tracking_Details?.[0];
+  if (!d) throw new Error('M&P: ' + (first?.message || 'consignment not found'));
+  const cod = money(d.CODAmount);
+  const inv = Array.isArray(d.CNTrackingInvDetail) ? d.CNTrackingInvDetail : [];
+  let charges = inv.length ? inv.reduce((s, x) => s + (money(x.AmountInvoiced) || 0), 0) : money(d.AmountInvoiced);
+  if (charges === 0 && !inv.some((x) => x.InvoiceNumber)) charges = null; // not invoiced yet
+  const paidAmt = money(d.AmountPaid);
+  const payId = [d.PaymentID, d.AdjustedPaymentID].map((x) => String(x ?? '').trim()).filter((x) => x && x !== '0');
+  const paid = payId.length > 0 || (paidAmt || 0) > 0;
+  const codNow = isReturn ? 0 : cod;
+  let net = null;
+  // AmountPaid = what M&P paid for this CN. If it is the full COD, take the invoice off ourselves.
+  if (paidAmt > 0) net = charges && cod != null && paidAmt >= cod ? paidAmt - charges : paidAmt;
+  else if (charges != null) net = (codNow || 0) - charges;
+  else if (isReturn) net = null;
+  return {
+    cod: codNow, charges, net, paid,
+    paidOn: toDate(d.PaymentDate || d.AdjustedPaymentDate),
+    ref: [...new Set([...payId, String(d.InstrumentNumber ?? '').trim()].filter(Boolean))].join(', '),
+  };
+}
+
+export async function mnpRaw(tn) {
+  const json = await mnpGet(tn);
+  let read; try { read = readMnp(json, false); } catch (e) { read = { error: e.message }; }
+  return { track: json, read };
+}
+
 // ---------- Parcel list (delivered + returned) ----------
 const isPostex = (r) => /postex/i.test(r.courier || '');
+const isMnp = (r) => /m&p|mnp/i.test(r.courier || '');
 
 // Delivered / returned parcels from Shopify: our tags, or Shopify delivery status "Delivered"
 async function shopifyParcels() {
@@ -165,36 +207,40 @@ export async function refreshPayments({ force = false, max = 150 } = {}) {
     const added = await addParcels(rows, force);
     out.added = added.length;
     await savePayments(shop, added);
-    const pxOn = getCouriers().find((c) => c.key === 'postex');
-    if (pxOn?.secrets.token) {
-      const due = [...rows.values()]
-        .filter((r) => isPostex(r) && !r.paid && r.source !== 'report' && (force || !r.checkedAt || Date.now() - new Date(r.checkedAt).getTime() > 3 * 3600000))
-        .sort((a, b) => String(a.checkedAt || '').localeCompare(String(b.checkedAt || '')))
-        .slice(0, max);
-      prog.total = due.length;
-      const token = pxOn.secrets.token;
-      let batch = [];
-      for (const r of due) {
-        try {
+    const token = postexToken();
+    const due = [...rows.values()]
+      .filter((r) => ((isPostex(r) && token) || isMnp(r)) && !r.paid && r.source !== 'report' && (force || !r.checkedAt || Date.now() - new Date(r.checkedAt).getTime() > 3 * 3600000))
+      .sort((a, b) => String(a.checkedAt || '').localeCompare(String(b.checkedAt || '')))
+      .slice(0, max);
+    prog.total = due.length;
+    let batch = [];
+    for (const r of due) {
+      try {
+        let v; let source;
+        if (isMnp(r)) {
+          v = readMnp(await mnpGet(r.tracking), r.parcel === 'Returned');
+          source = 'M&P API';
+        } else {
           const [track, pay] = await Promise.all([
             pxGet(`track-order/${encodeURIComponent(r.tracking)}`, token),
             pxGet(`payment-status/${encodeURIComponent(r.tracking)}`, token).catch(() => null),
           ]);
-          const v = readPostex(track, pay, r.parcel === 'Returned');
-          Object.assign(r, v, { source: 'PostEx API', checkedAt: new Date().toISOString(), error: '' });
-          out.checked++;
-          if (v.paid) out.paid++;
-        } catch (e) {
-          r.checkedAt = new Date().toISOString(); r.error = e.message.slice(0, 200);
-          if (out.errors.length < 5) out.errors.push(`${r.tracking}: ${r.error}`);
+          v = readPostex(track, pay, r.parcel === 'Returned');
+          source = 'PostEx API';
         }
-        batch.push(r);
-        prog.done++;
-        if (batch.length >= 25) { await savePayments(shop, batch); batch = []; }
-        await wait(250);
+        Object.assign(r, v, { source, checkedAt: new Date().toISOString(), error: '' });
+        out.checked++;
+        if (v.paid) out.paid++;
+      } catch (e) {
+        r.checkedAt = new Date().toISOString(); r.error = e.message.slice(0, 200);
+        if (out.errors.length < 5) out.errors.push(`${r.tracking}: ${r.error}`);
       }
-      await savePayments(shop, batch);
+      batch.push(r);
+      prog.done++;
+      if (batch.length >= 25) { await savePayments(shop, batch); batch = []; }
+      await wait(250);
     }
+    await savePayments(shop, batch);
   } catch (e) {
     out.errors.push(e.message);
   } finally {

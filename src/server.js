@@ -5,11 +5,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { base, config, getCouriers, mergeSettings, runForShop, DEFAULT_SETTINGS, COURIER_INFO, SECRET_FIELDS } from './config.js';
 import { runSync, runImport, getState, dropState } from './sync.js';
-import { trackAny } from './couriers.js';
+import { trackAny, courierFromNumber } from './couriers.js';
 import { shopName, productReport, gql, orderCheck, ordersBeforeStart } from './shopify.js';
 import { deleteSnapshots, initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
 import { adsReport, checkAccounts, cleanAccounts, clearAdsCache, refreshPreset } from './ads.js';
-import { refreshPayments, importPayments, paymentsList, postexRaw } from './payments.js';
+import { refreshPayments, importPayments, paymentsList, postexRaw, mnpRaw } from './payments.js';
 import { productInfo, syncProduct, allProducts, uploadPhoto, photosFromUrls, resolvePhotos, deletePhotos, orderHasProduct, NS as REVIEWS_NS } from './reviews.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -492,7 +492,8 @@ app.post('/api/payments/import', requireShop, async (req, res) => {
 });
 
 app.get('/api/payments/check', requireShop, async (req, res) => {
-  try { res.json(await postexRaw(String(req.query.tn || '').trim())); }
+  const tn = String(req.query.tn || '').trim();
+  try { res.json(courierFromNumber(tn) === 'mnp' ? await mnpRaw(tn) : await postexRaw(tn)); }
   catch (e) { res.status(400).json({ error: e.message }); }
 });
 
