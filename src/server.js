@@ -336,6 +336,38 @@ app.post('/api/reviews/:id', requireShop, async (req, res) => {
   res.json({ ok: true });
 });
 
+// Many reviews at once: { action, ids:[...] } or { action, all:true, status, q, rating } (everything matching the filter)
+app.post('/api/reviews-bulk', requireShop, async (req, res) => {
+  const b = req.body || {};
+  const action = String(b.action || '');
+  if (!['publish', 'hide', 'delete', 'verify', 'unverify'].includes(action)) return res.status(400).json({ error: 'Unknown action' });
+  let list;
+  if (b.all) {
+    const status = ['pending', 'published', 'hidden'].includes(b.status) ? b.status : '';
+    const rating = [1, 2, 3, 4, 5].includes(Number(b.rating)) ? Number(b.rating) : 0;
+    list = await listReviews(req.ctx.shop, { status, rating, q: String(b.q || '').trim().slice(0, 100), limit: 20000 });
+  } else {
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((n) => n > 0))].slice(0, 20000);
+    list = [];
+    for (const id of ids) { const r = await getReview(req.ctx.shop, id); if (r) list.push(r); }
+  }
+  if (!list.length) return res.status(400).json({ error: 'No reviews selected' });
+  const products = new Set();
+  for (const r of list) {
+    if (action === 'delete') { await deleteReview(req.ctx.shop, r.id); await deletePhotos(r.photos); }
+    else if (action === 'verify' || action === 'unverify') await updateReview(req.ctx.shop, r.id, { verified: action === 'verify' });
+    else await setReviewStatus(req.ctx.shop, r.id, action === 'publish' ? 'published' : 'hidden');
+    if (r.status === 'published' || action === 'publish') products.add(r.productId);
+  }
+  // Update each product page once
+  let failed = '';
+  for (const id of products) {
+    try { await syncProduct(id); } catch (e) { failed = e.message; break; }
+  }
+  if (failed) return res.status(400).json({ error: `Saved, but the store was not updated: ${failed}` });
+  res.json({ ok: true, done: list.length, products: products.size });
+});
+
 // Bulk upload: rows from a CSV / Excel file -> { product, rating, name, title, body, date }
 // "product" can be the product link, handle, ID or exact title.
 function parseDate(v) {

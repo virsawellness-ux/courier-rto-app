@@ -241,7 +241,11 @@
       <label class="chk" style="margin-top:12px"><input type="checkbox" id="revAuto" /> <span>Publish new reviews automatically (otherwise they wait here for your approval)</span></label>
       <label class="chk"><input type="checkbox" id="revDate" /> <span>Show the review date on the store</span></label>
       <div id="revMsg" class="err"></div>
-      <div class="scroll" style="max-height:600px;overflow:auto"><table><thead><tr><th>Date</th><th>Product</th><th>Rating</th><th>Name</th><th>Review</th><th>Photos</th><th>Status</th><th></th></tr></thead><tbody id="revBody"></tbody></table></div>
+      <div class="row" id="revBulk" hidden style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--soft);border:1px solid var(--line)">
+        <b id="revSelInfo"></b><a href="#" id="revSelAll" hidden></a>
+        <div class="row" style="margin-left:auto;gap:6px"><button type="button" data-b="publish">Publish</button><button type="button" class="secondary" data-b="hide">Hide</button><button type="button" class="secondary" data-b="verify">Mark Verified</button><button type="button" class="secondary" data-b="delete" style="color:var(--bad)">Delete</button><button type="button" class="secondary" id="revSelClear">Clear</button></div>
+      </div>
+      <div class="scroll" style="max-height:600px;overflow:auto"><table><thead><tr><th style="width:34px"><input type="checkbox" id="revAll" title="Select all on this page" /></th><th>Date</th><th>Product</th><th>Rating</th><th>Name</th><th>Review</th><th>Photos</th><th>Status</th><th></th></tr></thead><tbody id="revBody"></tbody></table></div>
       <div class="row" id="revPager" style="margin-top:10px;justify-content:space-between" hidden><span class="muted" id="revInfo"></span><div class="row"><button type="button" class="secondary" id="revPrev">Previous</button><button type="button" class="secondary" id="revNext">Next</button></div></div>
     </div>
     <div class="card" id="payBar" hidden>
@@ -868,6 +872,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     revCard.hidden = false; revSetup.hidden = false; revImport.hidden = false;
     pageTitle.textContent = 'Product Reviews';
     pageSub.textContent = 'Approve, hide or delete the reviews customers write on your product pages.';
+    let SEL = new Set(), SELALL = false;
     let REV = [], RTAB = 'pending', APP_URL = '', RPAGE = 1, RTOTAL = 0, RQ = '', rTimer = null;
     const stars = n => '<span style="color:#f5a623;letter-spacing:1px">' + '★'.repeat(n) + '</span><span style="color:#d4d4d4">' + '★'.repeat(5 - n) + '</span>';
     const stText = { pending: 'Pending', published: 'Published', hidden: 'Hidden' };
@@ -887,12 +892,13 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
         snipMain.value = snipMain.defaultValue.replace('__APP_URL__', APP_URL);
       }
       revTabs.innerHTML = ['pending', 'published', 'hidden', 'all'].map(t => `<span class="pill btn${t === RTAB ? ' sel' : ''}" data-t="${t}">${t === 'all' ? 'All' : stText[t]} (${(t === 'all' ? (r.counts.pending || 0) + (r.counts.published || 0) + (r.counts.hidden || 0) : r.counts[t] || 0).toLocaleString()})</span>`).join('');
-      revTabs.querySelectorAll('[data-t]').forEach(p => p.onclick = () => { RTAB = p.dataset.t; RPAGE = 1; loadReviews(); });
+      revTabs.querySelectorAll('[data-t]').forEach(p => p.onclick = () => { RTAB = p.dataset.t; RPAGE = 1; clearSel(); loadReviews(); });
       renderReviews();
     }
     function renderReviews() {
       const list = REV;
       revBody.innerHTML = list.map(r => `<tr>
+        <td><input type="checkbox" class="revChk" value="${r.id}" ${SELALL || SEL.has(r.id) ? 'checked' : ''} /></td>
         <td>${esc(String(r.createdAt).slice(0, 10))}</td>
         <td style="white-space:normal;min-width:140px">${esc(r.productTitle || 'Product ' + r.productId)}${r.variant ? '<div class="muted">Item type: ' + esc(r.variant) + '</div>' : ''}</td>
         <td>${stars(Number(r.rating))}</td>
@@ -904,7 +910,13 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
           ${r.status !== 'published' ? `<button data-id="${r.id}" data-a="publish">Publish</button>` : ''}
           ${r.status !== 'hidden' ? `<button class="secondary" data-id="${r.id}" data-a="hide">Hide</button>` : ''}
           <button class="secondary" data-id="${r.id}" data-a="delete" style="color:var(--bad)">Delete</button></div></td>
-      </tr>`).join('') || `<tr><td colspan="8" class="muted">${RTAB === 'pending' ? 'No reviews waiting for approval.' : 'No reviews here yet.'}</td></tr>`;
+      </tr>`).join('') || `<tr><td colspan="9" class="muted">${RTAB === 'pending' ? 'No reviews waiting for approval.' : 'No reviews here yet.'}</td></tr>`;
+      revBody.querySelectorAll('.revChk').forEach(c => c.onchange = () => {
+        SELALL = false; const id = Number(c.value);
+        if (c.checked) SEL.add(id); else SEL.delete(id);
+        showBulk();
+      });
+      showBulk();
       revBody.querySelectorAll('[data-id]').forEach(b => b.onclick = async () => {
         if (b.dataset.a === 'delete' && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sure? Delete'; return; }
         revMsg.textContent = ''; b.disabled = true; b.textContent = '...';
@@ -913,8 +925,39 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
         loadReviews();
       });
     }
-    revSearch.oninput = () => { clearTimeout(rTimer); rTimer = setTimeout(() => { RQ = revSearch.value.trim(); RPAGE = 1; loadReviews(); }, 400); };
-    revRating.onchange = () => { RPAGE = 1; loadReviews(); };
+    function showBulk() {
+      const n = SELALL ? RTOTAL : SEL.size;
+      revBulk.hidden = !n;
+      revSelInfo.textContent = SELALL ? `All ${RTOTAL.toLocaleString()} matching reviews selected` : `${n} selected`;
+      const pageIds = REV.map(r => r.id);
+      const allOnPage = pageIds.length && pageIds.every(id => SEL.has(id));
+      revAll.checked = SELALL || allOnPage;
+      revSelAll.hidden = SELALL || !allOnPage || RTOTAL <= pageIds.length;
+      revSelAll.textContent = `Select all ${RTOTAL.toLocaleString()} matching reviews`;
+      revBulk.querySelectorAll('[data-b]').forEach(b => { b.disabled = false; b.textContent = b.dataset.label || (b.dataset.label = b.textContent); delete b.dataset.sure; });
+    }
+    function clearSel() { SEL = new Set(); SELALL = false; }
+    revAll.onchange = () => {
+      SELALL = false;
+      for (const r of REV) { if (revAll.checked) SEL.add(r.id); else SEL.delete(r.id); }
+      revBody.querySelectorAll('.revChk').forEach(c => { c.checked = revAll.checked; });
+      showBulk();
+    };
+    revSelAll.onclick = e => { e.preventDefault(); SELALL = true; renderReviews(); };
+    revSelClear.onclick = () => { clearSel(); renderReviews(); };
+    revBulk.querySelectorAll('[data-b]').forEach(b => b.onclick = async () => {
+      const n = SELALL ? RTOTAL : SEL.size;
+      if (b.dataset.b === 'delete' && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = `Sure? Delete ${n}`; return; }
+      revMsg.textContent = '';
+      revBulk.querySelectorAll('button').forEach(x => x.disabled = true); b.textContent = 'Working...';
+      const body = SELALL ? { action: b.dataset.b, all: true, status: RTAB === 'all' ? '' : RTAB, q: RQ, rating: revRating.value } : { action: b.dataset.b, ids: [...SEL] };
+      const r = await api('/api/reviews-bulk', { method: 'POST', body: JSON.stringify(body) });
+      revBulk.querySelectorAll('button').forEach(x => x.disabled = false);
+      if (r.error) revMsg.textContent = r.error;
+      clearSel(); loadReviews();
+    });
+    revSearch.oninput = () => { clearTimeout(rTimer); rTimer = setTimeout(() => { RQ = revSearch.value.trim(); RPAGE = 1; clearSel(); loadReviews(); }, 400); };
+    revRating.onchange = () => { RPAGE = 1; clearSel(); loadReviews(); };
     revPrev.onclick = () => { RPAGE--; loadReviews(); };
     revNext.onclick = () => { RPAGE++; loadReviews(); };
     revAuto.onchange = revDate.onchange = async () => {
