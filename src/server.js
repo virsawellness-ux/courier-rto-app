@@ -336,6 +336,21 @@ app.post('/api/reviews/:id', requireShop, async (req, res) => {
   res.json({ ok: true });
 });
 
+// Download reviews: { ids:[...] } or { status, q, rating } (everything matching the filter)
+app.post('/api/reviews-export', requireShop, async (req, res) => {
+  const b = req.body || {};
+  let list;
+  if (Array.isArray(b.ids) && b.ids.length) {
+    list = [];
+    for (const id of [...new Set(b.ids.map(Number))].slice(0, 20000)) { const r = await getReview(req.ctx.shop, id); if (r) list.push(r); }
+  } else {
+    const status = ['pending', 'published', 'hidden'].includes(b.status) ? b.status : '';
+    const rating = [1, 2, 3, 4, 5].includes(Number(b.rating)) ? Number(b.rating) : 0;
+    list = await listReviews(req.ctx.shop, { status, rating, q: String(b.q || '').trim().slice(0, 100), limit: 50000 });
+  }
+  res.json({ reviews: list });
+});
+
 // Many reviews at once: { action, ids:[...] } or { action, all:true, status, q, rating } (everything matching the filter)
 app.post('/api/reviews-bulk', requireShop, async (req, res) => {
   const b = req.body || {};

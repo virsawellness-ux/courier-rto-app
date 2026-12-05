@@ -234,7 +234,7 @@
     <div class="card" id="revCard" hidden>
       <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
         <div class="row" style="gap:10px"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg></span><h2>Product reviews</h2></div>
-        <div class="row"><select id="revRating"><option value="">All stars</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select><input id="revSearch" class="search" placeholder="Search product, name, review" /></div>
+        <div class="row"><select id="revRating"><option value="">All stars</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select><input id="revSearch" class="search" placeholder="Search product, name, review" /><button type="button" class="secondary" id="revExport">Export</button></div>
       </div>
       <p class="desc">Reviews customers write on your product pages. Published reviews show on the store; pending ones wait for you.</p>
       <div class="row" id="revTabs" style="gap:8px"></div>
@@ -956,6 +956,25 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       if (r.error) revMsg.textContent = r.error;
       clearSel(); loadReviews();
     });
+    revExport.onclick = async () => {
+      const sel = !SELALL && SEL.size ? [...SEL] : null;
+      revExport.disabled = true; revExport.textContent = 'Preparing...'; revMsg.textContent = '';
+      const r = await api('/api/reviews-export', { method: 'POST', body: JSON.stringify(sel ? { ids: sel } : { status: RTAB === 'all' ? '' : RTAB, q: RQ, rating: revRating.value }) });
+      revExport.disabled = false; revExport.textContent = 'Export';
+      if (r.error) { revMsg.textContent = r.error; return; }
+      // Same columns the "Upload many reviews" box reads, so this file can be uploaded again
+      const head = ['product_handle', 'product_title', 'rating', 'name', 'title', 'review', 'date', 'photos', 'item type', 'verified', 'status'];
+      const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+      const lines = [head.map(q).join(',')].concat(r.reviews.map(x => [
+        x.productHandle, x.productTitle, x.rating, x.name, x.title, x.body, String(x.createdAt).slice(0, 10),
+        (x.photos || []).filter(p => p.url).map(p => p.url).join(' '), x.variant, x.verified ? 'yes' : 'no', x.status,
+      ].map(q).join(',')));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+      const tag = sel ? 'selected' : (RTAB + (revRating.value ? '-' + revRating.value + 'star' : ''));
+      a.download = `reviews-${tag}-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+      revMsg.textContent = '';
+    };
     revSearch.oninput = () => { clearTimeout(rTimer); rTimer = setTimeout(() => { RQ = revSearch.value.trim(); RPAGE = 1; clearSel(); loadReviews(); }, 400); };
     revRating.onchange = () => { RPAGE = 1; clearSel(); loadReviews(); };
     revPrev.onclick = () => { RPAGE--; loadReviews(); };
