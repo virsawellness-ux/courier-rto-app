@@ -234,7 +234,7 @@
     <div class="card" id="revCard" hidden>
       <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
         <div class="row" style="gap:10px"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg></span><h2>Product reviews</h2></div>
-        <div class="row"><input id="revSearch" class="search" placeholder="Search product, name, review" /></div>
+        <div class="row"><select id="revRating"><option value="">All stars</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select><input id="revSearch" class="search" placeholder="Search product, name, review" /></div>
       </div>
       <p class="desc">Reviews customers write on your product pages. Published reviews show on the store; pending ones wait for you.</p>
       <div class="row" id="revTabs" style="gap:8px"></div>
@@ -242,6 +242,7 @@
       <label class="chk"><input type="checkbox" id="revDate" /> <span>Show the review date on the store</span></label>
       <div id="revMsg" class="err"></div>
       <div class="scroll" style="max-height:600px;overflow:auto"><table><thead><tr><th>Date</th><th>Product</th><th>Rating</th><th>Name</th><th>Review</th><th>Photos</th><th>Status</th><th></th></tr></thead><tbody id="revBody"></tbody></table></div>
+      <div class="row" id="revPager" style="margin-top:10px;justify-content:space-between" hidden><span class="muted" id="revInfo"></span><div class="row"><button type="button" class="secondary" id="revPrev">Previous</button><button type="button" class="secondary" id="revNext">Next</button></div></div>
     </div>
     <div class="card" id="payBar" hidden>
       <div class="topbar">
@@ -867,25 +868,30 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     revCard.hidden = false; revSetup.hidden = false; revImport.hidden = false;
     pageTitle.textContent = 'Product Reviews';
     pageSub.textContent = 'Approve, hide or delete the reviews customers write on your product pages.';
-    let REV = [], RTAB = 'pending', APP_URL = '';
+    let REV = [], RTAB = 'pending', APP_URL = '', RPAGE = 1, RTOTAL = 0, RQ = '', rTimer = null;
     const stars = n => '<span style="color:#f5a623;letter-spacing:1px">' + '★'.repeat(n) + '</span><span style="color:#d4d4d4">' + '★'.repeat(5 - n) + '</span>';
     const stText = { pending: 'Pending', published: 'Published', hidden: 'Hidden' };
     const stCls = { pending: 'warn', published: 'on', hidden: 'off' };
     async function loadReviews() {
-      const r = await api('/api/reviews');
+      const r = await api(`/api/reviews?status=${RTAB === 'all' ? '' : RTAB}&page=${RPAGE}&q=${encodeURIComponent(RQ)}&rating=${revRating.value}`);
       if (r.error) { revMsg.textContent = r.error; return; }
+      RTOTAL = r.total;
+      if (!r.reviews.length && RPAGE > 1) { RPAGE = Math.max(1, Math.ceil(RTOTAL / r.perPage)); return loadReviews(); }
+      const pages = Math.max(1, Math.ceil(RTOTAL / r.perPage));
+      revPager.hidden = RTOTAL <= r.perPage && !revRating.value && !RQ;
+      revInfo.textContent = (revRating.value ? `${revRating.value}-star reviews: ` : '') + `Showing ${(RPAGE - 1) * r.perPage + 1}-${(RPAGE - 1) * r.perPage + r.reviews.length} of ${RTOTAL.toLocaleString()} · page ${RPAGE} of ${pages}`;
+      revPrev.disabled = RPAGE <= 1; revNext.disabled = RPAGE >= pages;
       REV = r.reviews; revAuto.checked = r.autoPublish; revDate.checked = r.showDate;
       if (r.appUrl !== APP_URL) {
         APP_URL = r.appUrl || location.origin;
         snipMain.value = snipMain.defaultValue.replace('__APP_URL__', APP_URL);
       }
-      revTabs.innerHTML = ['pending', 'published', 'hidden', 'all'].map(t => `<span class="pill btn${t === RTAB ? ' sel' : ''}" data-t="${t}">${t === 'all' ? 'All' : stText[t]} (${t === 'all' ? REV.length : r.counts[t] || 0})</span>`).join('');
-      revTabs.querySelectorAll('[data-t]').forEach(p => p.onclick = () => { RTAB = p.dataset.t; loadReviews(); });
+      revTabs.innerHTML = ['pending', 'published', 'hidden', 'all'].map(t => `<span class="pill btn${t === RTAB ? ' sel' : ''}" data-t="${t}">${t === 'all' ? 'All' : stText[t]} (${(t === 'all' ? (r.counts.pending || 0) + (r.counts.published || 0) + (r.counts.hidden || 0) : r.counts[t] || 0).toLocaleString()})</span>`).join('');
+      revTabs.querySelectorAll('[data-t]').forEach(p => p.onclick = () => { RTAB = p.dataset.t; RPAGE = 1; loadReviews(); });
       renderReviews();
     }
     function renderReviews() {
-      const q = revSearch.value.trim().toLowerCase();
-      const list = REV.filter(r => (RTAB === 'all' || r.status === RTAB) && (!q || [r.productTitle, r.name, r.title, r.body].join(' ').toLowerCase().includes(q)));
+      const list = REV;
       revBody.innerHTML = list.map(r => `<tr>
         <td>${esc(String(r.createdAt).slice(0, 10))}</td>
         <td style="white-space:normal;min-width:140px">${esc(r.productTitle || 'Product ' + r.productId)}${r.variant ? '<div class="muted">Item type: ' + esc(r.variant) + '</div>' : ''}</td>
@@ -907,7 +913,10 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
         loadReviews();
       });
     }
-    revSearch.oninput = renderReviews;
+    revSearch.oninput = () => { clearTimeout(rTimer); rTimer = setTimeout(() => { RQ = revSearch.value.trim(); RPAGE = 1; loadReviews(); }, 400); };
+    revRating.onchange = () => { RPAGE = 1; loadReviews(); };
+    revPrev.onclick = () => { RPAGE--; loadReviews(); };
+    revNext.onclick = () => { RPAGE++; loadReviews(); };
     revAuto.onchange = revDate.onchange = async () => {
       revMsg.textContent = '';
       const r = await api('/api/reviews-settings', { method: 'POST', body: JSON.stringify({ autoPublish: revAuto.checked, showDate: revDate.checked }) });
@@ -962,7 +971,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       rimBtn.disabled = false;
       rimOut.textContent = r.error ? 'Error: ' + r.error :
         `Done. ${r.added} reviews added for ${r.products} products${rimPublish.checked ? ' and published on the store' : ' (waiting in Pending)'}. ${r.skipped} rows skipped.` + (r.problems.length ? '\n\n' + r.problems.join('\n') : '');
-      if (!r.error) { RTAB = rimPublish.checked ? 'published' : 'pending'; loadReviews(); }
+      if (!r.error) { RTAB = rimPublish.checked ? 'published' : 'pending'; RPAGE = 1; loadReviews(); }
     };
     copyMain.onclick = copy(snipMain, copyMainMsg);
     copyStars.onclick = copy(snipStars, copyStarsMsg);

@@ -147,16 +147,26 @@ export async function addReview(shop, r) {
 }
 
 // status: 'pending' | 'published' | 'hidden' | '' (all). Newest first.
-export async function listReviews(shop, { status = '', productId = '', limit = 500 } = {}) {
+// q = search text (product, name, title, review). withTotal -> { rows, total } for paging.
+export async function listReviews(shop, { status = '', productId = '', q = '', rating = 0, limit = 500, offset = 0, withTotal = false } = {}) {
   if (pool) {
     const where = ['shop=$1']; const args = [shop];
     if (status) { args.push(status); where.push(`status=$${args.length}`); }
     if (productId) { args.push(productId); where.push(`product_id=$${args.length}`); }
-    args.push(limit);
-    return (await pool.query(`SELECT ${COLS} FROM reviews WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT $${args.length}`, args)).rows.map(strip);
+    if (rating) { args.push(rating); where.push(`rating=$${args.length}`); }
+    if (q) { args.push(`%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`); where.push(`(product_title ILIKE $${args.length} OR name ILIKE $${args.length} OR title ILIKE $${args.length} OR body ILIKE $${args.length})`); }
+    const w = where.join(' AND ');
+    const rows = (await pool.query(`SELECT ${COLS} FROM reviews WHERE ${w} ORDER BY created_at DESC, id DESC LIMIT $${args.length + 1} OFFSET $${args.length + 2}`, [...args, limit, offset])).rows.map(strip);
+    if (!withTotal) return rows;
+    const total = (await pool.query(`SELECT COUNT(*)::int AS n FROM reviews WHERE ${w}`, args)).rows[0].n;
+    return { rows, total };
   }
-  return readR().list.filter((r) => r.shop === shop && (!status || r.status === status) && (!productId || r.productId === productId))
-    .sort((a, b) => b.id - a.id).slice(0, limit).map(strip);
+  const ql = q.toLowerCase();
+  const all = readR().list.filter((r) => r.shop === shop && (!status || r.status === status) && (!productId || r.productId === productId)
+    && (!rating || Number(r.rating) === rating) && (!ql || [r.productTitle, r.name, r.title, r.body].join(' ').toLowerCase().includes(ql)))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id - a.id);
+  const rows = all.slice(offset, offset + limit).map(strip);
+  return withTotal ? { rows, total: all.length } : rows;
 }
 
 export async function countReviews(shop) {

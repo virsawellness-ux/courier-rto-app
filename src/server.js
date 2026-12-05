@@ -297,12 +297,17 @@ app.get('/api/status', requireShop, async (_req, res) => {
 
 app.get('/api/reviews', requireShop, async (req, res) => {
   const status = ['pending', 'published', 'hidden'].includes(req.query.status) ? req.query.status : '';
-  const reviews = await listReviews(req.ctx.shop, { status, limit: 1000 });
+  const PER = 100;
+  const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
+  const q = String(req.query.q || '').trim().slice(0, 100);
+  const rating = [1, 2, 3, 4, 5].includes(Number(req.query.rating)) ? Number(req.query.rating) : 0;
+  const { rows: reviews, total } = await listReviews(req.ctx.shop, { status, q, rating, limit: PER, offset: (page - 1) * PER, withTotal: true });
   // Photos Shopify was still processing: get their links now (a few at a time)
   for (const r of reviews.filter((x) => x.photos.some((p) => !p.url && !p.failed)).slice(0, 30)) {
     try { if (await resolvePhotos(r.photos)) await updateReview(req.ctx.shop, r.id, { photos: r.photos }); } catch { break; }
   }
   res.json({
+    total, page, perPage: PER,
     reviews,
     counts: await countReviews(req.ctx.shop),
     autoPublish: Boolean(req.ctx.settings.reviews?.autoPublish),

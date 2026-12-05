@@ -105,12 +105,15 @@ async function mnpGet(tn) {
   try { return JSON.parse(text); } catch { throw new Error('M&P gave no data: ' + text.slice(0, 150)); }
 }
 
-export function readMnp(json, isReturn) {
+export function readMnp(json, isReturn, shopifyTotal = null) {
   const first = Array.isArray(json) ? json[0] : json;
   const d = first?.tracking_Details?.[0];
   if (!d) throw new Error('M&P: ' + (first?.message || 'consignment not found'));
-  const cod = money(d.CODAmount);
-  const inv = Array.isArray(d.CNTrackingInvDetail) ? d.CNTrackingInvDetail : [];
+  // COD: M&P's CODAmount, else the Shopify order total (COD orders)
+  const cod = money(d.CODAmount) ?? money(shopifyTotal);
+  // Only the courier invoice rows are M&P's charges
+  const allInv = Array.isArray(d.CNTrackingInvDetail) ? d.CNTrackingInvDetail : [];
+  const inv = allInv.filter((x) => !x.InvoiceType || /courier/i.test(String(x.InvoiceType)));
   let charges = inv.length ? inv.reduce((s, x) => s + (money(x.AmountInvoiced) || 0), 0) : money(d.AmountInvoiced);
   if (charges === 0 && !inv.some((x) => x.InvoiceNumber)) charges = null; // not invoiced yet
   const paidAmt = money(d.AmountPaid);
@@ -120,8 +123,7 @@ export function readMnp(json, isReturn) {
   let net = null;
   // AmountPaid = what M&P paid for this CN. If it is the full COD, take the invoice off ourselves.
   if (paidAmt > 0) net = charges && cod != null && paidAmt >= cod ? paidAmt - charges : paidAmt;
-  else if (charges != null) net = (codNow || 0) - charges;
-  else if (isReturn) net = null;
+  else if (charges != null && (isReturn || codNow != null)) net = (codNow || 0) - charges;
   return {
     cod: codNow, charges, net, paid,
     paidOn: toDate(d.PaymentDate || d.AdjustedPaymentDate),
@@ -149,7 +151,7 @@ async function shopifyParcels() {
     const d = await gql(
       `query($q:String!,$after:String){ orders(first:100, after:$after, query:$q, sortKey:CREATED_AT, reverse:true){
         pageInfo{ hasNextPage endCursor }
-        nodes{ name createdAt tags fulfillments(first:5){ displayStatus trackingInfo(first:3){ number company } } } } }`,
+        nodes{ name createdAt tags currentTotalPriceSet{ shopMoney{ amount } } fulfillments(first:5){ displayStatus trackingInfo(first:3){ number company } } } } }`,
       { q, after }
     );
     for (const o of d.orders.nodes) {
@@ -159,7 +161,7 @@ async function shopifyParcels() {
       if (!ret && !del) continue;
       const t = o.fulfillments.flatMap((f) => f.trackingInfo).find((x) => x.number);
       if (!t) continue;
-      out.push({ tracking: TN(t.number), order: o.name, orderDate: o.createdAt.slice(0, 10), courier: courierName(t.company, o.tags, t.number), parcel: ret ? 'Returned' : 'Delivered' });
+      out.push({ tracking: TN(t.number), order: o.name, orderDate: o.createdAt.slice(0, 10), courier: courierName(t.company, o.tags, t.number), parcel: ret ? 'Returned' : 'Delivered', total: money(o.currentTotalPriceSet?.shopMoney?.amount) });
     }
     after = d.orders.pageInfo.hasNextPage ? d.orders.pageInfo.endCursor : null;
   } while (after && out.length < 5000);
@@ -184,7 +186,7 @@ async function addParcels(rows, force) {
     if (!old) { const r = { ...f, source: '', paid: false }; rows.set(f.tracking, r); changed.push(r); continue; }
     // Keep what we know, fill in what is missing (e.g. a report row without the order number)
     let ch = false;
-    for (const k of ['order', 'orderDate', 'courier']) if (!old[k] && f[k]) { old[k] = f[k]; ch = true; }
+    for (const k of ['order', 'orderDate', 'courier', 'total']) if (old[k] == null || old[k] === '') if (f[k] != null && f[k] !== '') { old[k] = f[k]; ch = true; }
     if (old.parcel !== f.parcel && f.parcel === 'Returned') { old.parcel = 'Returned'; ch = true; }
     if (!old.parcel) { old.parcel = f.parcel; ch = true; }
     if (ch) changed.push(old);
@@ -218,7 +220,7 @@ export async function refreshPayments({ force = false, max = 150 } = {}) {
       try {
         let v; let source;
         if (isMnp(r)) {
-          v = readMnp(await mnpGet(r.tracking), r.parcel === 'Returned');
+          v = readMnp(await mnpGet(r.tracking), r.parcel === 'Returned', r.total);
           source = 'M&P API';
         } else {
           const [track, pay] = await Promise.all([
