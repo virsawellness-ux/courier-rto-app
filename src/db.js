@@ -256,7 +256,9 @@ export async function getPayments(shop) {
 }
 
 // rows: [{ tracking, ... }] (tracking already upper case)
-export async function savePayments(shop, rows) {
+export async function savePayments(shop, rowsIn) {
+  // Same parcel twice in one save (Postgres refuses that): keep the last one
+  const rows = [...new Map(rowsIn.filter((r) => r && r.tracking).map((r) => [r.tracking, r])).values()];
   if (!rows.length) return;
   if (pool) {
     for (let i = 0; i < rows.length; i += 200) {

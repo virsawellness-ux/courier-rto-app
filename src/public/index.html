@@ -183,6 +183,17 @@
       <p class="desc">Parcels still in transit (not delivered or returned) for more than this many days since the order was placed. Ask the courier about these.</p>
       <div class="scroll" style="max-height:440px;overflow:auto"><table><thead><tr><th>Order</th><th>Order date</th><th>Booking date</th><th>Days</th><th>Tracking</th><th>Courier</th><th>Current status</th></tr></thead><tbody id="stuckBody"></tbody></table></div>
     </div>
+    <div class="card" id="dupCard">
+      <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
+        <div class="row" style="gap:10px"><span class="ico red"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a2 2 0 0 1 2-2h11"/></svg></span><h2>Double orders <span class="chip" id="dupCount" style="margin-left:4px">0</span></h2></div>
+        <div class="row"><select id="dupRange"><option value="3">Last 3 days</option><option value="5">Last 5 days</option><option value="7">Last 7 days</option><option value="15">Last 15 days</option><option value="30">Last 30 days</option><option value="custom">Custom dates</option></select>
+          <span id="dupCustom" class="row" hidden><input id="dupFrom" type="date" /> to <input id="dupTo" type="date" /><button id="dupApply" class="secondary" type="button">Show</button></span>
+          <label><input id="dupCancelled" type="checkbox" /> Include cancelled</label>
+          <button id="dupCsv" class="secondary" type="button">Download list</button></div>
+      </div>
+      <p class="desc">Customers who placed more than one order in these days (same phone number, email, or same name + address). Check them before booking so the same customer does not get two parcels by mistake. <span id="dupInfo"></span></p>
+      <div class="scroll" style="max-height:520px;overflow:auto"><table><thead><tr><th>Customer</th><th>Order</th><th>Order date</th><th>Products</th><th>Amount</th><th>Shopify</th><th>Courier</th><th>Tracking</th></tr></thead><tbody id="dupBody"><tr><td colspan="8" class="muted">Loading...</td></tr></tbody></table></div>
+    </div>
     <div class="card">
       <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
         <div class="row" style="gap:10px"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 3h15v13H1z"/><path d="M16 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></span><h2>Courier status of all orders</h2></div>
@@ -821,6 +832,40 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
   stRange.onchange = loadTotals;
   stApply.onclick = loadTotals;
   if (PAGE !== 'delivered' && PAGE !== 'returned' && PAGE !== 'reviews' && PAGE !== 'ads') { loadTotals(); setInterval(loadTotals, 10 * 60 * 1000); }
+  // Double orders (same customer, more than one order)
+  let DUP = [];
+  const fulTxt = { FULFILLED: 'Booked', UNFULFILLED: 'Not booked', PARTIALLY_FULFILLED: 'Partly booked', IN_PROGRESS: 'In progress', ON_HOLD: 'On hold', SCHEDULED: 'Scheduled' };
+  async function loadDup() {
+    const v = dupRange.value;
+    dupCustom.hidden = v !== 'custom';
+    let qs = `days=${v}`;
+    if (v === 'custom') { if (!dupFrom.value && !dupTo.value) { dupBody.innerHTML = '<tr><td colspan="8" class="muted">Pick dates and press Show</td></tr>'; return; } qs = `from=${dupFrom.value}&to=${dupTo.value}`; }
+    if (dupCancelled.checked) qs += '&cancelled=1';
+    dupBody.innerHTML = '<tr><td colspan="8" class="muted">Loading...</td></tr>'; dupInfo.textContent = '';
+    const r = await api('/api/duplicates?' + qs).catch(e => ({ error: e.message }));
+    if (r.error) { DUP = []; dupCount.textContent = '!'; dupBody.innerHTML = `<tr><td colspan="8" class="ret" style="white-space:normal">${esc(r.error)}</td></tr>`; return; }
+    DUP = r.groups || [];
+    dupCount.textContent = DUP.length; dupCount.className = 'chip' + (DUP.length ? ' ret' : '');
+    dupInfo.textContent = `${(r.checked || 0).toLocaleString()} orders checked, ${DUP.length} customers with more than one order.`;
+    dupBody.innerHTML = DUP.map(g => g.orders.map((o, i) => `<tr style="${i === 0 ? 'border-top:2px solid var(--line, #ddd)' : ''}">
+      ${i === 0 ? `<td rowspan="${g.orders.length}" style="white-space:normal;vertical-align:top"><b>${esc(g.customer)}</b> <span class="chip ret">${g.orders.length} orders</span><div class="muted" style="font-size:12px">${esc(g.phone)}</div><div class="muted" style="font-size:12px">${esc(o.address)}</div><div class="muted" style="font-size:11px">Same: ${esc(g.match.join(', '))}</div></td>` : ''}
+      <td><b>${esc(o.order)}</b>${o.cancelled ? ' <span class="chip ret">Cancelled</span>' : ''}</td><td>${esc(new Date(o.createdAt).toLocaleString())}</td>
+      <td style="white-space:normal">${o.items.map(it => `${esc(it.product)} × ${it.qty}`).join('<br>')}</td>
+      <td>${esc(o.total ? Number(o.total).toLocaleString() : '-')}</td>
+      <td><span class="chip ${o.fulfillment === 'FULFILLED' ? 'del' : ''}">${esc(fulTxt[o.fulfillment] || o.fulfillment || '-')}</span></td>
+      <td>${esc(o.courier || '-')}</td><td>${esc(o.tracking || '-')}</td></tr>`).join('')).join('')
+      || '<tr><td colspan="8" class="muted">No double orders in these days</td></tr>';
+  }
+  dupRange.onchange = loadDup; dupApply.onclick = loadDup; dupCancelled.onchange = loadDup;
+  dupCsv.onclick = () => {
+    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const lines = [['Customer', 'Phone', 'Same', 'Order', 'Order date', 'Cancelled', 'Products', 'Amount', 'Shopify', 'Courier', 'Tracking', 'Address'].map(q).join(',')]
+      .concat(DUP.flatMap(g => g.orders.map(o => [g.customer, o.phone, g.match.join(' / '), o.order, String(o.createdAt).slice(0, 10), o.cancelled ? 'Yes' : '', o.items.map(it => `${it.product} x ${it.qty}`).join(' | '), o.total, fulTxt[o.fulfillment] || o.fulfillment, o.courier, o.tracking, o.address].map(q).join(','))));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+    a.download = `double-orders-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  };
+  if (PAGE === 'home') { loadDup(); setInterval(loadDup, 10 * 60 * 1000); }
   stuckDays.oninput = renderStuck;
   stuckCsv.onclick = () => {
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';

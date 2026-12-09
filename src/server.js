@@ -7,6 +7,7 @@ import { base, config, getCouriers, mergeSettings, runForShop, DEFAULT_SETTINGS,
 import { runSync, runImport, getState, dropState } from './sync.js';
 import { trackAny, courierFromNumber } from './couriers.js';
 import { shopName, productReport, gql, orderCheck, ordersBeforeStart } from './shopify.js';
+import { duplicateOrders, explainError } from './duplicates.js';
 import { deleteSnapshots, initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
 import { adsReport, checkAccounts, cleanAccounts, clearAdsCache, refreshPreset } from './ads.js';
 import { refreshPayments, importPayments, paymentsList, postexRaw, mnpRaw } from './payments.js';
@@ -561,6 +562,12 @@ app.get('/api/product-report', requireShop, async (req, res) => {
   const tag = req.query.type === 'returned' ? config.returnTag : config.deliveredTag;
   try { res.json(await productReport(tag, String(req.query.from || ''), String(req.query.to || ''))); }
   catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/api/duplicates', requireShop, async (req, res) => {
+  try {
+    res.json(await duplicateOrders({ days: req.query.days, from: String(req.query.from || ''), to: String(req.query.to || ''), includeCancelled: req.query.cancelled === '1' }));
+  } catch (e) { res.status(500).json({ error: explainError(e.message) }); }
 });
 
 app.get('/api/track', requireShop, async (req, res) => {
