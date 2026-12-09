@@ -125,6 +125,7 @@ export function readMnp(json, isReturn, shopifyTotal = null) {
   let charges = inv.length ? inv.reduce((s, x) => s + (money(x.AmountInvoiced) || 0), 0) : money(d.AmountInvoiced);
   if (charges === 0 && !inv.some((x) => x.InvoiceNumber)) charges = null; // not invoiced yet
   const paidAmt = money(d.AmountPaid);
+  let invAmt = charges;
   const payId = [d.PaymentID, d.AdjustedPaymentID].map((x) => String(x ?? '').trim()).filter((x) => x && x !== '0');
   const paid = payId.length > 0 || (paidAmt || 0) > 0;
   const codNow = isReturn ? 0 : cod;
@@ -132,13 +133,11 @@ export function readMnp(json, isReturn, shopifyTotal = null) {
   // AmountPaid = what M&P paid for this CN. If it is the full COD, take the invoice off ourselves.
   if (paidAmt > 0) net = charges && cod != null && paidAmt >= cod ? paidAmt - charges : paidAmt;
   else if (charges != null && (isReturn || codNow != null)) {
-    // M&P portal sums: Taxable = COD - Invoice, WTH tax = 4% (2% income + 2% sales) of Taxable, Net = Taxable - WTH
-    const wth = codNow ? r2(Math.max(0, codNow - charges) * MNP_WTH) : 0;
-    charges = r2(charges + wth);
-    net = r2((codNow || 0) - charges);
+    const m = mnpSums(codNow || 0, charges);
+    charges = m.charges; net = m.net;
   }
   return {
-    calc: 3, cod: codNow, charges, net, paid,
+    calc: 5, inv: invAmt, cod: codNow, charges, net, paid,
     paidOn: toDate(d.PaymentDate || d.AdjustedPaymentDate),
     ref: [...new Set([...payId, String(d.InstrumentNumber ?? '').trim()].filter(Boolean))].join(', '),
   };
@@ -148,6 +147,16 @@ export function readMnp(json, isReturn, shopifyTotal = null) {
 const MNP_PAY_URL = 'https://mnpcourier.com/mycodapi/api/Reports/Payment_Report';
 const MNP_QSR_URL = 'https://mnpcourier.com/mycodapi/api/Reports/QSR_Report';
 export const MNP_WTH = 0.04;
+export const MNP_GST = 0.16;
+// M&P tracking "AmountInvoiced" = shipping + 15% fuel surcharge (e.g. 390 -> 448.5), without GST.
+// M&P payment report: Invoice = that + 16% GST, WH tax = 4% of (COD - Invoice), Net Payable = COD - Invoice - WH tax
+// e.g. COD 2,894, shipping 390: invoice 520.26, WH 94.95, net 2,278.79
+export function mnpSums(cod, inv) {
+  const invoice = r2(inv * (1 + MNP_GST));
+  const wh = cod ? r2(cod * MNP_WTH) : 0; // sarda's sums: 4% of the full COD
+  const charges = r2(invoice + wh);
+  return { inv, invoice, wh, charges, net: r2(cod - charges) };
+}
 async function mnpPost(url, body) {
   const { res, text } = await courierFetch('M&P', url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error(`M&P report HTTP ${res.status}: ${shortBody(text)}`);
@@ -441,10 +450,12 @@ function upgradePostex(r) {
 
 // Older M&P rows: amount was COD - invoice; add the 4% WTH tax like the M&P portal
 function upgradeMnp(r) {
-  if (!isMnp(r) || r.source !== 'M&P API' || r.calc === 3 || r.charges == null || r.net == null) return false;
+  if (!isMnp(r) || r.source !== 'M&P API' || r.calc === 5 || r.charges == null || r.net == null) return false;
   const cod = r.parcel === 'Returned' ? 0 : (r.cod || 0);
-  const wth = cod ? r2(Math.max(0, cod - r.charges) * MNP_WTH) : 0;
-  r.charges = r2(r.charges + wth); r.net = r2(cod - r.charges); r.calc = 3;
+  // Get back the plain tracking amount from the older sums
+  let inv = r.inv ?? r.charges;
+  if (r.inv == null && r.calc === 3 && cod > r.charges) inv = r2((r.charges - cod * MNP_WTH) / (1 - MNP_WTH));
+  Object.assign(r, mnpSums(cod, inv), { calc: 5 });
   return true;
 }
 
