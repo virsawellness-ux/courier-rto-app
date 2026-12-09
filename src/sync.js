@@ -1,6 +1,7 @@
-import { config } from './config.js';
+import { config, COURIER_INFO } from './config.js';
 import { listCandidateOrders, markReturned, markDelivered, fixReturnedShipping, clearReportCache } from './shopify.js';
 import { trackAny, isReturnStatus, isDeliveredStatus } from './couriers.js';
+const getName = (k) => COURIER_INFO[k]?.name;
 
 // Each store has its own status, log and order list (kept in memory)
 const states = new Map();
@@ -14,6 +15,7 @@ export const dropState = (shop) => states.delete(shop);
 function remember(o, t, r, action) {
   const state = getState();
   const prev = state.orders.get(o.id) || {};
+  if (r.temporary && prev.status) return; // courier busy: keep the last known status
   state.orders.set(o.id, {
     order: o.name, createdAt: o.createdAt, bookedAt: t.fulfillment?.createdAt || prev.bookedAt || '', tracking: t.number,
     courier: r.courier || t.company || '', status: r.status || '', error: r.error && !r.status ? r.error : '',
@@ -81,18 +83,34 @@ async function guarded(fn) {
 // Automatic check: ask each courier's API
 export function runSync() {
   return guarded(async (summary) => {
+    summary.retryLater = 0;
+    const down = new Set();      // couriers whose server is down in this run
+    const tempInARow = {};       // courier key -> busy/slow answers in a row
+    const tempCount = {};        // courier name -> parcels left for next run
     for (const o of await listCandidateOrders()) {
       for (const t of tracksOf(o)) {
         summary.checked++;
-        const r = await trackAny(t.company, t.number);
-        if (!r.status) {
-          if (r.error && !r.skipped) { summary.errors++; log({ order: o.name, tracking: t.number, courier: t.company, error: r.error }); }
+        const r = await trackAny(t.company, t.number, down);
+        if (r.status) {
+          if (r.courier) for (const [k, n] of Object.entries(tempInARow)) if (n && getName(k) === r.courier) tempInARow[k] = 0;
+          await applyStatus(o, t, r, summary);
+          break; // one status per order
+        }
+        if (r.temporary) {
+          // Courier server slow/busy: not an error, this parcel is checked again next run
+          summary.retryLater++;
+          tempCount[r.courier || t.company] = (tempCount[r.courier || t.company] || 0) + 1;
+          if (r.courierKey && !down.has(r.courierKey) && (tempInARow[r.courierKey] = (tempInARow[r.courierKey] || 0) + 1) >= 3) down.add(r.courierKey);
           remember(o, t, r);
           continue;
         }
-        await applyStatus(o, t, r, summary);
-        break; // one status per order
+        if (r.error && !r.skipped) { summary.errors++; log({ order: o.name, tracking: t.number, courier: r.courier || t.company, error: r.error }); }
+        remember(o, t, r);
       }
+    }
+    // One grey line per courier instead of many red errors
+    for (const [name, n] of Object.entries(tempCount)) {
+      log({ courier: name, note: `${name} server was slow or busy. ${n} parcel${n > 1 ? 's' : ''} will be checked again on the next run (nothing changed in Shopify).` });
     }
   });
 }

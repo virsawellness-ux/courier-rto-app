@@ -191,6 +191,7 @@
       </div>
       <div class="row" id="counts" style="margin-top:12px;gap:8px"></div>
       <div class="scroll"><table><thead><tr><th>Order</th><th>Order date</th><th>Booking date</th><th>Tracking</th><th>Courier</th><th>Status</th><th>Shopify</th><th>Last check</th></tr></thead><tbody id="orders"></tbody></table></div>
+      <div class="row" style="justify-content:space-between;align-items:center;margin-top:10px"><button id="ordPrev" class="secondary" type="button">&larr; Previous</button><span id="ordPageInfo" class="muted"></span><button id="ordNext" class="secondary" type="button">Next &rarr;</button></div>
     </div>
     <div class="card" id="repCard">
       <div class="card-h"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span><h2>Product report</h2></div>
@@ -632,7 +633,8 @@ const api = (p, o = {}) => fetch(p, { ...o, headers: { 'x-session': SESSION, 'Co
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 const actionText = { 'dry-run-shipping':'Test mode: shipping would be refunded', 'shipping-returned':'Shipping refunded (removed from sales)', 'dry-run':'Test mode: no changes made', 'dry-run-delivered':'Test mode: would add Delivered tag (no changes made)', 'delivered-delivered-paid':'Marked delivered + paid', 'delivered-delivered':'Marked delivered', 'delivered-paid':'Marked paid', 'delivered-tag':'Delivered tag added', refunded:'Refunded + restocked', 'items-returned':'Items returned + restocked (COD)', cancelled:'Order cancelled + restocked', 'tag-only':'Tag added only', 'already-tagged':'Already tagged', 'skipped-before-start':'Skipped: before start order', 'tag-only-refund-failed':'Tag added, refund failed (order NOT cancelled)' };
 
-let ORDERS = [], PICK = '', ROWS = [];
+let ORDERS = [], PICK = '', ROWS = [], OPAGE = 1;
+const PER_PAGE = 100;
 function parseCsv(text) {
   const rows = []; let row = [], cell = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -663,16 +665,21 @@ function renderStuck() {
 }
 function renderOrders() {
   const groups = {};
-  const keyOf = o => o.status || (o.error && /No automatic tracking/.test(o.error) ? 'Use report upload' : o.error && /is off\./.test(o.error) ? 'Courier off in Settings' : o.error ? 'Error' : 'Unknown');
+  const keyOf = o => o.status || (o.error && /No automatic tracking/.test(o.error) ? 'Use report upload' : o.error && /is off\./.test(o.error) ? 'Courier off in Settings' : o.error && /Will try again/.test(o.error) ? 'Courier busy (re-check)' : o.error ? 'Error' : 'Unknown');
   const LIST = ORDERS.filter(o => inDates(o, ordFrom, ordTo));
   for (const o of LIST) { const k = keyOf(o); groups[k] = (groups[k] || 0) + 1; }
   counts.innerHTML = `<span class="pill btn ${PICK === '' ? 'sel' : ''}" data-k="">All (${LIST.length})</span>` +
     Object.entries(groups).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="pill btn ${PICK === k ? 'sel' : ''}" data-k="${esc(k)}">${esc(k)} (${n})</span>`).join('');
-  counts.querySelectorAll('.btn').forEach(b => b.onclick = () => { PICK = b.dataset.k; renderOrders(); });
+  counts.querySelectorAll('.btn').forEach(b => b.onclick = () => { PICK = b.dataset.k; OPAGE = 1; renderOrders(); });
   const q = filter.value.trim().toLowerCase();
   ROWS = LIST.filter(o => (!PICK || keyOf(o) === PICK) && (!q || [o.order, o.tracking, o.status, o.courier].join(' ').toLowerCase().includes(q)));
-  const rows = ROWS;
-  orders.innerHTML = rows.slice(0, 500).map(o => `<tr><td>${esc(o.order)}</td><td>${esc(String(o.createdAt || '').slice(0, 10))}</td><td>${esc(String(o.bookedAt || '').slice(0, 10)) || '-'}</td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td>
+  const pages = Math.max(1, Math.ceil(ROWS.length / PER_PAGE));
+  OPAGE = Math.min(Math.max(1, OPAGE), pages);
+  const from = (OPAGE - 1) * PER_PAGE;
+  const rows = ROWS.slice(from, from + PER_PAGE);
+  ordPageInfo.textContent = ROWS.length ? `Page ${OPAGE} of ${pages} · showing ${from + 1}-${from + rows.length} of ${ROWS.length.toLocaleString()} orders` : '';
+  ordPrev.disabled = OPAGE <= 1; ordNext.disabled = OPAGE >= pages;
+  orders.innerHTML = rows.map(o => `<tr><td>${esc(o.order)}</td><td>${esc(String(o.createdAt || '').slice(0, 10))}</td><td>${esc(String(o.bookedAt || '').slice(0, 10)) || '-'}</td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td>
     <td class="${o.isReturn ? 'ret' : /^delivered/i.test(o.status) ? 'del' : ''}">${o.status ? `<span class="chip">${esc(o.status)}</span>` : esc((o.error && /No automatic tracking/.test(o.error) ? 'Use report upload' : o.error) || '-')}</td>
     <td>${esc(o.action ? (actionText[o.action] || o.action) : '-')}</td>
     <td>${new Date(o.checkedAt).toLocaleString()}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Click "Run check now" to load the status of every order</td></tr>';
@@ -683,7 +690,7 @@ async function load() {
   ORDERS = s.orders || []; renderOrders(); renderStuck();
   const nDel = ORDERS.filter(o => o.isDelivered || /^delivered/i.test(o.status || '')).length;
   const nRet = ORDERS.filter(o => o.isReturn).length;
-  const nErr = ORDERS.filter(o => !o.status && o.error && !/No automatic tracking/.test(o.error)).length;
+  const nErr = ORDERS.filter(o => !o.status && o.error && !/No automatic tracking|Will try again/.test(o.error)).length;
   stTotal.textContent = ORDERS.length.toLocaleString();
   stProg.textContent = Math.max(0, ORDERS.filter(o => o.status).length - nDel - nRet).toLocaleString(); stErr.textContent = nErr.toLocaleString();
   const b = [];
@@ -695,8 +702,8 @@ async function load() {
   for (const c of s.couriers) b.push(`<span class="pill ${c.enabled && c.configured ? 'on' : 'off'}">${esc(c.name)}: ${c.enabled && c.configured ? 'ON' : 'OFF'}</span>`);
   b.push(`<span class="pill">Every ${s.everyMinutes} min, ${s.startOrder ? 'orders from #' + s.startOrder + ' onwards' : 'last ' + s.lookbackDays + ' days'}</span>`);
   badges.innerHTML = b.join('');
-  last.textContent = s.running ? 'Running...' : s.lastRun ? `Last check ${new Date(s.lastRun).toLocaleString()} · ${s.lastSummary.returned} returns, ${s.lastSummary.delivered ?? 0} delivered, ${s.lastSummary.errors} errors` : 'No check has run yet';
-  log.innerHTML = s.log.map(l => `<tr><td>${new Date(l.at).toLocaleString()}</td><td>${esc(l.order)}<div class="muted">${esc(l.tracking)}</div></td><td>${esc(l.courier)}</td><td>${esc(l.status)}</td><td class="${l.error ? 'err' : ''}">${esc(l.error || actionText[l.action] || l.action)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No activity yet</td></tr>';
+  last.textContent = s.running ? 'Running...' : s.lastRun ? `Last check ${new Date(s.lastRun).toLocaleString()} · ${s.lastSummary.returned} returns, ${s.lastSummary.delivered ?? 0} delivered, ${s.lastSummary.errors} errors${s.lastSummary.retryLater ? `, ${s.lastSummary.retryLater} to re-check (courier busy)` : ''}` : 'No check has run yet';
+  log.innerHTML = s.log.map(l => `<tr><td>${new Date(l.at).toLocaleString()}</td><td>${esc(l.order)}<div class="muted">${esc(l.tracking)}</div></td><td>${esc(l.courier)}</td><td>${esc(l.status)}</td><td class="${l.error ? 'err' : l.note ? 'muted' : ''}">${esc(l.error || l.note || actionText[l.action] || l.action)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No activity yet</td></tr>';
 }
 const FIELDS = [['trackUrl', 'Tracking API URL ({tn} = tracking number)'], ['method', 'Method (GET or POST)'], ['headers', 'Headers (JSON, {token} = your key)'], ['body', 'Body (for POST)'], ['statusPath', 'Status field in the response']];
 async function loadSettings() {
@@ -754,15 +761,17 @@ bsBtn.onclick = async () => {
 };
 if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
   document.getElementById('app').hidden = false;
-  filter.oninput = renderOrders;
-  ordFrom.onchange = ordTo.onchange = renderOrders;
+  filter.oninput = () => { OPAGE = 1; renderOrders(); };
+  ordPrev.onclick = () => { OPAGE--; renderOrders(); orders.closest('.card').scrollIntoView({ behavior: 'smooth' }); };
+  ordNext.onclick = () => { OPAGE++; renderOrders(); orders.closest('.card').scrollIntoView({ behavior: 'smooth' }); };
+  ordFrom.onchange = ordTo.onchange = () => { OPAGE = 1; renderOrders(); };
   ordCsv.onclick = () => {
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const lines = [['Order', 'Order date', 'Booking date', 'Tracking', 'Courier', 'Status', 'Shopify'].map(q).join(',')]
       .concat(ROWS.map(o => [o.order, String(o.createdAt || '').slice(0, 10), String(o.bookedAt || '').slice(0, 10), o.tracking, o.courier, o.status || o.error, o.action ? (actionText[o.action] || o.action) : ''].map(q).join(',')));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'courier-status.csv'; a.click();
   };
-  ordClear.onclick = () => { ordFrom.value = ''; ordTo.value = ''; renderOrders(); };
+  ordClear.onclick = () => { ordFrom.value = ''; ordTo.value = ''; OPAGE = 1; renderOrders(); };
   stFromD.onchange = stToD.onchange = renderStuck;
   async function loadTotals() {
     const v = stRange.value;

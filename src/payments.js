@@ -5,6 +5,7 @@ import { config, current, getCouriers } from './config.js';
 import { getState } from './sync.js';
 import { gql, sinceDate, inRange, courierName } from './shopify.js';
 import { getPayments, savePayments } from './db.js';
+import { courierFetch, shortBody } from './couriers.js';
 
 const PX = 'https://api.postex.pk/services/integration/api/order/v1';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -73,11 +74,10 @@ export function readPostex(track, pay, isReturn) {
 }
 
 async function pxGet(path, token) {
-  const res = await fetch(`${PX}/${path}`, { headers: { token, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
-  const text = await res.text();
+  const { res, text } = await courierFetch('PostEx', `${PX}/${path}`, { headers: { token, Accept: 'application/json' } });
   let json;
   try { json = JSON.parse(text); } catch { json = { raw: text.slice(0, 500) }; }
-  if (!res.ok) throw new Error(`PostEx HTTP ${res.status}: ${text.slice(0, 200)}`);
+  if (!res.ok) throw new Error(`PostEx HTTP ${res.status}: ${shortBody(text)}`);
   return json;
 }
 
@@ -99,10 +99,9 @@ export async function postexRaw(tn) {
 // PaymentID, PaymentDate, AmountPaid, InstrumentNumber, AdjustedPaymentID, AdjustedPaymentDate
 const MNP_URL = 'https://tracking.mulphilog.com.pk/api/CNTracking?consignment={tn}&id=4';
 async function mnpGet(tn) {
-  const res = await fetch(MNP_URL.replace('{tn}', encodeURIComponent(tn)), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`M&P HTTP ${res.status}: ${text.slice(0, 200)}`);
-  try { return JSON.parse(text); } catch { throw new Error('M&P gave no data: ' + text.slice(0, 150)); }
+  const { res, text } = await courierFetch('M&P', MNP_URL.replace('{tn}', encodeURIComponent(tn)), { headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`M&P HTTP ${res.status}: ${shortBody(text)}`);
+  try { return JSON.parse(text); } catch { throw new Error('M&P gave no data: ' + shortBody(text)); }
 }
 
 export function readMnp(json, isReturn, shopifyTotal = null) {
@@ -216,7 +215,10 @@ export async function refreshPayments({ force = false, max = 150 } = {}) {
       .slice(0, max);
     prog.total = due.length;
     let batch = [];
+    const down = new Set(); const inARow = {}; // courier server slow/busy: skip it for the rest of this refresh
     for (const r of due) {
+      const ck = isMnp(r) ? 'M&P' : 'PostEx';
+      if (down.has(ck)) { prog.done++; continue; } // checked again next time
       try {
         let v; let source;
         if (isMnp(r)) {
@@ -231,9 +233,16 @@ export async function refreshPayments({ force = false, max = 150 } = {}) {
           source = 'PostEx API';
         }
         Object.assign(r, v, { source, checkedAt: new Date().toISOString(), error: '' });
+        inARow[ck] = 0;
         out.checked++;
         if (v.paid) out.paid++;
       } catch (e) {
+        if (e.temporary) {
+          // Not this parcel's problem: leave it as it was, it is checked again next time
+          if ((inARow[ck] = (inARow[ck] || 0) + 1) >= 3) { down.add(ck); if (out.errors.length < 5) out.errors.push(e.message); }
+          prog.done++;
+          continue;
+        }
         r.checkedAt = new Date().toISOString(); r.error = e.message.slice(0, 200);
         if (out.errors.length < 5) out.errors.push(`${r.tracking}: ${r.error}`);
       }

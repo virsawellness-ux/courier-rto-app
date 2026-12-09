@@ -114,17 +114,54 @@ export function pickCouriers(trackingCompany, tn = '') {
   return { list: couriers.filter(ready), known: null }; // unknown courier: try all that are on
 }
 
+// ---------- Network helper: longer wait + retry when a courier server is slow or busy ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const TIMEOUT_MS = Number(process.env.COURIER_TIMEOUT_MS) || 40000;          // wait up to 40 s for one answer
+const RETRY_WAITS = process.env.COURIER_RETRY_WAITS ? process.env.COURIER_RETRY_WAITS.split(',').map(Number) : [3000, 8000];  // then try again after 3 s and 8 s
+const isTempStatus = (st) => st === 408 || st === 429 || st >= 500;
+
+// A "temporary" error = courier server slow / busy / down. Not our fault and not the order's:
+// we just try again on the next run (no red error in the activity log).
+function tempError(name, why) {
+  const e = new Error(`${name} server ${why}. Will try again on the next check.`);
+  e.temporary = true;
+  return e;
+}
+
+// fetch with timeout + retries. Returns { res, text }. Throws tempError when the courier stays slow/busy.
+export async function courierFetch(name, url, opts = {}) {
+  let why = 'not answering';
+  for (let attempt = 0; attempt <= RETRY_WAITS.length; attempt++) {
+    if (attempt) await sleep(RETRY_WAITS[attempt - 1]);
+    try {
+      const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      const text = await res.text();
+      if (isTempStatus(res.status)) { why = `busy (HTTP ${res.status})`; continue; }
+      return { res, text };
+    } catch (e) {
+      why = e?.name === 'TimeoutError' || e?.name === 'AbortError' || /abort|timeout/i.test(e?.message || '') ? 'too slow (no answer in 40 s)' : 'not reachable';
+    }
+  }
+  throw tempError(name, why);
+}
+
+// Short error text: never dump a whole HTML page into the log
+export const shortBody = (text) => {
+  const t = String(text || '');
+  if (/^\s*</.test(t)) return (t.match(/<title>([^<]*)<\/title>/i)?.[1] || 'web page instead of data').trim();
+  return t.slice(0, 200);
+};
+
 export async function trackOne(c, tn) {
   const url = fill(c.trackUrl, c, tn);
   const headers = { Accept: 'application/json' };
   for (const [k, v] of Object.entries(c.headers)) headers[k] = fill(v, c, tn);
-  const opts = { method: c.method || 'GET', headers, signal: AbortSignal.timeout(20000) };
+  const opts = { method: c.method || 'GET', headers };
   if (c.body && opts.method !== 'GET') opts.body = fill(c.body, c, tn).replaceAll(encodeURIComponent(tn), tn);
-  const res = await fetch(url, opts);
-  const text = await res.text();
+  const { res, text } = await courierFetch(c.name, url, opts);
   let json;
   try { json = JSON.parse(text); } catch { json = { raw: text }; }
-  if (!res.ok) throw new Error(`${c.name} HTTP ${res.status}: ${text.slice(0, 200)}`);
+  if (!res.ok) throw new Error(`${c.name} HTTP ${res.status}: ${shortBody(text)}`);
   // With a status field set, only that field counts (e.g. PostEx {"statusCode":"404"} = not a PostEx parcel)
   const status = c.statusPath
     ? getPath(json, c.statusPath)
@@ -132,9 +169,12 @@ export async function trackOne(c, tn) {
   return { courier: c.name, status: status ? humanize(String(status)) : '', raw: json };
 }
 
-export async function trackAny(trackingCompany, tn) {
+// down = Set of courier keys whose server is down in this run (skip them, try next run)
+export async function trackAny(trackingCompany, tn, down = new Set()) {
   const errors = [];
   let lastRaw;
+  let temp = 0;
+  let tempKey = null;
   const { list, known } = pickCouriers(trackingCompany, tn);
   if (!list.length) {
     const builtIn = known && ['postex', 'mnp'].includes(known.key);
@@ -144,14 +184,19 @@ export async function trackAny(trackingCompany, tn) {
     };
   }
   for (const c of list) {
+    if (down.has(c.key)) { temp++; tempKey = c.key; errors.push(`${c.name} server is busy right now. Will try again on the next check.`); continue; }
     try {
       const r = await trackOne(c, tn);
       if (r.status) return r;
       lastRaw = r.raw;
       errors.push(`${c.name}: not found (${JSON.stringify(r.raw).slice(0, 150)})`);
     } catch (e) {
+      if (e.temporary) { temp++; tempKey = c.key; }
       errors.push(e.message);
     }
   }
-  return { courier: known?.name || null, status: '', error: errors.join('; '), raw: lastRaw };
+  const r = { courier: known?.name || null, status: '', error: errors.join('; '), raw: lastRaw };
+  // Only "courier busy/slow" problems: not a real error, just check again next time
+  if (temp && temp === errors.length) { r.temporary = true; r.courierKey = tempKey; r.courier = r.courier || list.find((c) => c.key === tempKey)?.name; }
+  return r;
 }
