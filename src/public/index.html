@@ -719,7 +719,7 @@ async function loadSettings() {
     <div class="cour" data-k="${k}">
       <label class="chk" style="margin:0"><input type="checkbox" data-f="enabled" ${c.enabled ? 'checked' : ''} /> <b>${esc(c.name)}</b></label>
       <div class="grid">
-        ${k === 'mnp' ? '<span class="muted">No API key needed. Just turn it on: the app uses M&amp;P\'s tracking API with your consignment numbers.</span>' : ''}
+        ${k === 'mnp' ? '<span class="muted">Tracking needs no key. For <b>payments</b>, add the COD API username, password and Location ID that M&amp;P gave you (optional).</span>' + [['token', 'Location ID (e.g. 18727)'], ['username', 'API username'], ['password', 'API password']].map(([f, l]) => `<label>${l}<input type="password" autocomplete="off" data-f="${f}" placeholder="${c.saved[f] ? 'Saved (type to replace)' : 'Not set'}" /></label>`).join('') : ''}
         ${['token', 'username', 'password'].filter(f => k !== 'mnp' && (k !== 'postex' || f === 'token')).map(f => `<label>${f === 'token' ? 'API key / token' : f[0].toUpperCase() + f.slice(1)}
           <input type="password" autocomplete="off" data-f="${f}" placeholder="${c.saved[f] ? 'Saved (type to replace)' : 'Not set'}" /></label>`).join('')}
       </div>

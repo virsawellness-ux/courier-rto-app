@@ -139,10 +139,68 @@ export function readMnp(json, isReturn, shopifyTotal = null) {
   };
 }
 
+// ---------- M&P Payment Report API (COD API manual 4.2): needs the API username, password and location ID ----------
+const MNP_PAY_URL = 'https://mnpcourier.com/mycodapi/api/Reports/Payment_Report';
+const mnpCreds = () => {
+  const c = getCouriers().find((x) => x.key === 'mnp')?.secrets || {};
+  return c.username && c.password && c.token ? { user: c.username, pass: c.password, loc: c.token } : null;
+};
+
+// One detail row of the report -> { cn, cod, charges, net, paidOn, ref }
+export function readMnpPayRow(d) {
+  const f = Object.fromEntries(Object.entries(flat(d)).map(([k, v]) => [k.replace(/[^a-z0-9]/g, ''), v]));
+  const pick = (...re) => { for (const r of re) { const k = Object.keys(f).find((x) => r.test(x)); if (k && money(f[k]) != null) return money(f[k]); } return null; };
+  const cnKey = Object.keys(f).find((k) => /consignment|^cn$|^cnno|^cnnumber/.test(k));
+  const cn = cnKey ? TN(f[cnKey]) : '';
+  const cod = pick(/^codamt$|^codamount$|^cod$/, /^rramount$/);
+  const net = pick(/^netpayable$/, /^netamount$/, /^amountpaid$/);
+  const invoice = pick(/^invoiceamount$/, /^amountinvoiced$/);
+  const wth = pick(/^wthtax$/, /^withholding/) ?? ((pick(/^incometax/) || 0) + (pick(/^salestax/) || 0) || null);
+  let charges = invoice != null || wth != null ? r2((invoice || 0) + (wth || 0)) : null;
+  if (cod != null && net != null) charges = r2(cod - net);
+  return {
+    cn, cod, charges, net: net ?? (cod != null && charges != null ? r2(cod - charges) : null),
+    paidOn: toDate(f.paidon || f.paymentdate || f.instrumentdate), ref: [f.paymentid, f.instrumentnumber].filter((x) => x != null && String(x).trim()).join(', '),
+  };
+}
+
+// CN -> payment, for the last 90 days (M&P allows 31 days per call). Kept for 1 hour.
+async function mnpPayments(force) {
+  const cr = mnpCreds();
+  if (!cr) return null;
+  const cache = current().cache;
+  if (!force && cache.mnpPay && Date.now() - cache.mnpPay.at < 3600000) return cache.mnpPay;
+  const map = new Map(); const sample = []; let error = '';
+  for (let i = 0; i < 3; i++) {
+    const to = new Date(Date.now() - i * 30 * 86400000); const from = new Date(to.getTime() - 30 * 86400000);
+    try {
+      const { res, text } = await courierFetch('M&P', MNP_PAY_URL, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ UserName: cr.user, Password: cr.pass, dateFrom: from.toISOString(), dateTo: to.toISOString(), locationID: cr.loc }),
+      });
+      if (!res.ok) throw new Error(`M&P payment report HTTP ${res.status}: ${shortBody(text)}`);
+      const json = JSON.parse(text);
+      for (const blk of Array.isArray(json) ? json : [json]) {
+        if (blk?.isSuccess === false) throw new Error('M&P payment report: ' + (blk.message || 'failed'));
+        for (const d of blk?.Details || blk?.details || []) {
+          if (sample.length < 3) sample.push(d);
+          const v = readMnpPayRow(d);
+          if (v.cn) map.set(v.cn, v);
+        }
+      }
+    } catch (e) { error = e.message; break; }
+  }
+  cache.mnpPay = { at: Date.now(), map, sample, error };
+  return cache.mnpPay;
+}
+
 export async function mnpRaw(tn) {
   const json = await mnpGet(tn);
   let read; try { read = readMnp(json, false); } catch (e) { read = { error: e.message }; }
-  return { track: json, read };
+  const pr = await mnpPayments(true).catch((e) => ({ error: e.message, map: new Map(), sample: [] }));
+  const fromReport = pr?.map.get(TN(tn));
+  if (fromReport) read = { ...fromReport, paid: true };
+  return { track: json, read, pay: pr ? { error: pr.error || '', paymentsFound: pr.map.size, thisParcel: fromReport || 'not in the M&P payment report (last 90 days)', sample: pr.sample } : 'M&P payment login not saved in Settings' };
 }
 
 // ---------- Parcel list (delivered + returned) ----------
@@ -217,6 +275,19 @@ export async function refreshPayments({ force = false, max = 150 } = {}) {
     const added = await addParcels(rows, force);
     out.added = added.length;
     await savePayments(shop, added);
+    const mpSave = [];
+    // M&P payments from the Payment Report API (when the login is saved)
+    const mp = await mnpPayments(force).catch((e) => { out.errors.push(e.message); return null; });
+    if (mp?.error && out.errors.length < 5) out.errors.push(mp.error);
+    if (mp?.map.size) {
+      for (const r of rows.values()) {
+        const v = isMnp(r) && r.source !== 'report' && mp.map.get(r.tracking);
+        if (!v || (r.paid && r.source === 'M&P payment report' && r.net === v.net)) continue;
+        Object.assign(r, { cod: v.cod ?? r.cod, charges: v.charges, net: v.net, paid: true, paidOn: v.paidOn || r.paidOn, ref: v.ref, source: 'M&P payment report', error: '', checkedAt: new Date().toISOString() });
+        mpSave.push(r); out.paid++;
+      }
+    }
+    await savePayments(shop, mpSave);
     const token = postexToken();
     const due = [...rows.values()]
       .filter((r) => ((isPostex(r) && token) || isMnp(r)) && r.source !== 'report' && ((!r.paid) || (isPostex(r) && r.calc !== 2)) && (force || (isPostex(r) && r.calc !== 2) || !r.checkedAt || Date.now() - new Date(r.checkedAt).getTime() > 3 * 3600000))
