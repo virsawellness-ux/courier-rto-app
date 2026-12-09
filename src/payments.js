@@ -65,6 +65,8 @@ export function readPostex(track, pay, isReturn) {
   // GST on shipping: from PostEx if given, else 16%
   const taxGiven = [pick('gst', 'salestaxonservices'), pick('transactiontax'), pick('reversaltax')];
   const gst = taxGiven.some((v) => v != null) ? taxGiven.reduce((a, v) => a + (v || 0), 0) : shipping != null ? r2(shipping * PX_GST) : null;
+  // PostEx's own status says Return: no COD, only shipping + GST are cut
+  if (/return/i.test(String(all.transactionstatus || all.orderstatus || ''))) isReturn = true;
   const codNow = isReturn ? 0 : cod; // returned parcel: no cash collected
   // Withholding taxes (2% income + 2% sales) on the COD amount
   const whInc = pick('whincometax', 'withholdingincometax', 'incometax') ?? (codNow ? r2(codNow * PX_WH) : 0);
@@ -309,8 +311,25 @@ export async function importPayments(rowsIn, courier) {
 }
 
 // ---------- Page data ----------
+// Rows saved by the older PostEx code had charges = shipping + GST only and amount = COD.
+// Fix them in place with the statement sums (no PostEx call needed).
+function upgradePostex(r) {
+  if (!isPostex(r) || r.source === 'report' || r.calc === 2 || r.charges == null) return false;
+  const cod = r.parcel === 'Returned' ? 0 : (r.cod || 0);
+  const wh = 2 * r2(cod * PX_WH);
+  r.cod = cod;
+  r.charges = r2(r.charges + wh);
+  r.net = r2(cod - r.charges);
+  r.detail = { shipping: null, gst: null, whInc: wh / 2, whSales: wh / 2 };
+  r.calc = 2;
+  return true;
+}
+
 export async function paymentsList() {
-  const rows = [...(await getPayments(config.shop)).values()];
+  const all = await getPayments(config.shop);
+  const fixed = [...all.values()].filter(upgradePostex);
+  if (fixed.length) await savePayments(config.shop, fixed);
+  const rows = [...all.values()];
   return {
     rows: rows.map((r) => ({
       tracking: r.tracking, order: r.order || '', orderDate: r.orderDate || '', courier: r.courier || '', parcel: r.parcel || '',

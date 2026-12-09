@@ -1244,7 +1244,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     pageTitle.textContent = 'Payments';
     pageSub.textContent = 'How much money the courier actually paid you for each parcel, after all charges.';
     let PY = [], PT = '', PSHOW = [], PPOLL = null;
-    const rs = v => v == null ? '-' : 'Rs ' + Math.round(v).toLocaleString();
+    const rs = v => v == null ? '-' : 'Rs ' + Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
     const dayAgo = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
     function prange() {
       const v = payRange.value;
