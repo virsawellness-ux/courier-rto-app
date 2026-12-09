@@ -281,7 +281,7 @@
     </div>
     <div class="card" id="payImport" hidden>
       <div class="card-h"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></svg></span><h2>Upload courier payment report (CSV / Excel)</h2></div>
-      <p class="desc">For DEX (or any courier file you want to add): download the payment / settlement report from the courier portal and upload it. Each row needs the tracking number and the amount paid (or COD and charges).</p>
+      <p class="desc"><b>PostEx:</b> open the payment statement in the PostEx portal, click <b>Export</b> and upload that file here (it has the Net Amount after shipping, GST and taxes for every order). <b>DEX:</b> upload its payment report. The file needs the tracking number and the net amount (or COD and charges).</p>
       <div class="row">
         <select id="piCourier"><option>DEX</option><option>M&amp;P</option><option>PostEx</option><option>Other</option></select>
         <input id="piFile" type="file" accept=".csv,.xlsx,.xls" />
@@ -294,6 +294,8 @@
         <label>Payment date <select id="piDate"></select></label>
         <label>Payment ref <select id="piRef"></select></label>
         <label>Order no. <select id="piOrd"></select></label>
+        <label>Payment date (if no column) <input id="piDay" type="date" /></label>
+        <label>Statement / CPR no. (optional) <input id="piRefAll" style="width:140px" /></label>
         <button id="piBtn" type="button">Save payments</button>
       </div>
       <pre id="piOut" hidden></pre>
@@ -1317,14 +1319,19 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       const lines = [head.join(','), ...PSHOW.map(r => [r.order, r.orderDate, r.tracking, r.courier, r.parcel, r.cod, r.charges, r.net, r.paid ? 'Yes' : 'No', r.paidOn, r.ref].map(q).join(','))];
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'courier-payments.csv'; a.click();
     };
-    let PIM = [];
+    let PIM = [], PIST = '';
     piFile.onchange = async () => {
       const f = piFile.files[0]; if (!f) return;
       piOut.hidden = false; piOut.textContent = 'Reading file...';
       try {
         if (window.XLSX) {
           const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
-          PIM = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: false });
+          // Courier statements can have title lines on top: start at the line that has "Tracking"
+          const grid = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: false });
+          let h = grid.findIndex(r => r.some(c => /track|consign|\bcn\b|awb/i.test(String(c))));
+          if (h < 0) h = 0;
+          const head = grid[h].map((c, i) => String(c).trim() || 'Column ' + (i + 1));
+          PIM = grid.slice(h + 1).filter(r => r.some(c => String(c).trim())).map(r => Object.fromEntries(head.map((k, i) => [k, r[i] ?? ''])));
         } else if (/\.csv$/i.test(f.name)) PIM = parseCsv(await f.text());
         else throw new Error('Excel reader did not load. Save the file as CSV and try again.');
       } catch (e) { piOut.textContent = 'Could not read file: ' + e.message; return; }
@@ -1335,17 +1342,20 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       const find = re => cols.find(c => re.test(c)) || '';
       piTn.value = find(/track|awb|\bcn\b|consign|airway/i) || cols[0];
       piNet.value = find(/net|payable|paid|payout|remit|settle|transfer|balance/i);
-      piCod.value = find(/cod|invoice|collect|amount/i);
-      piChg.value = find(/charge|fee|deduct|tax/i);
-      piDate.value = find(/date/i);
-      piRef.value = find(/cpr|ref|cheque|invoice no|payment no|batch/i);
-      piOrd.value = find(/order|ref.*no/i);
+      piCod.value = find(/cod|invoice amount|collect/i) || (piNet.value ? '' : find(/amount/i));
+      // With COD + net, charges = COD - net (all fees and taxes), so no charges column needed
+      piChg.value = piNet.value && piCod.value ? '' : find(/charge|fee|deduct|tax/i);
+      piDate.value = find(/pay.*date|paid|settle.*date|cpr.*date/i);
+      piRef.value = cols.find(c => /cpr|cheque|payment no|payment id|batch|statement/i.test(c) && !/order/i.test(c)) || '';
+      piOrd.value = find(/order/i);
+      PIST = find(/^status$/i);
+      if (cols.some(c => /reserve amount|upfront amount/i.test(c))) piCourier.value = 'PostEx';
       piCols.hidden = false;
       piOut.textContent = `${PIM.length} rows found. Check the columns (Amount paid OR COD + Charges is needed), then click "Save payments".`;
     };
     piBtn.onclick = async () => {
       const g = (r, s) => s.value ? r[s.value] : '';
-      const rows = PIM.map(r => ({ tracking: g(r, piTn), net: g(r, piNet), cod: g(r, piCod), charges: g(r, piChg), date: g(r, piDate), ref: g(r, piRef), order: g(r, piOrd) })).filter(r => String(r.tracking).trim());
+      const rows = PIM.map(r => ({ tracking: g(r, piTn), net: g(r, piNet), cod: g(r, piCod), charges: g(r, piChg), date: g(r, piDate) || piDay.value, ref: g(r, piRef) || piRefAll.value, order: g(r, piOrd), status: PIST ? r[PIST] : '' })).filter(r => String(r.tracking).trim());
       if (!piNet.value && !piCod.value) { piOut.textContent = 'Pick the "Amount paid to you" column (or the COD amount column).'; return; }
       piBtn.disabled = true; piOut.textContent = `Saving ${rows.length} rows...`;
       const r = await api('/api/payments/import', { method: 'POST', body: JSON.stringify({ courier: piCourier.value, rows }) }).catch(e => ({ error: e.message }));

@@ -12,9 +12,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const TN = (v) => String(v ?? '').trim().toUpperCase();
 const money = (v) => {
   if (v == null || v === '' || typeof v === 'boolean') return null;
-  const s = String(v).replace(/,/g, '').replace(/[^\d.-]/g, '');
+  const raw = String(v).trim();
+  const s = raw.replace(/,/g, '').replace(/[^\d.-]/g, '');
   if (!s || s === '-' || s === '.') return null;
-  const n = Number(s);
+  let n = Number(s);
+  if (/^\(.*\)$/.test(raw) && n > 0) n = -n; // accounting style: (375.84) = -375.84
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 };
 
@@ -270,9 +272,12 @@ export async function importPayments(rowsIn, courier) {
   const save = [];
   for (const [i, x] of rowsIn.entries()) {
     const tracking = TN(x.tracking).replace(/\s+/g, '');
-    const cod = money(x.cod); const charges = money(x.charges);
+    const cod = money(x.cod);
     let net = money(x.net);
+    let charges = money(x.charges);
     if (net == null && cod != null) net = cod - (charges || 0);
+    // Both COD and net known (e.g. PostEx statement): charges = everything cut (shipping + GST + taxes)
+    else if (net != null && cod != null) charges = Math.round((cod - net) * 100) / 100;
     if (!tracking || net == null) {
       out.skipped++;
       if (out.problems.length < 30) out.problems.push(`Row ${i + 2}: ${!tracking ? 'no tracking number' : 'no amount'}`);
@@ -282,7 +287,7 @@ export async function importPayments(rowsIn, courier) {
     if (!old) out.newParcels++;
     const r = {
       ...(old || { tracking }),
-      parcel: old?.parcel || (net < 0 ? 'Returned' : 'Delivered'),
+      parcel: /return/i.test(String(x.status || '')) ? 'Returned' : /deliver/i.test(String(x.status || '')) ? 'Delivered' : old?.parcel || (net < 0 ? 'Returned' : 'Delivered'),
       courier: old?.courier || courier,
       order: old?.order || String(x.order ?? '').trim().slice(0, 40),
       cod, charges: charges ?? (cod != null ? Math.round((cod - net) * 100) / 100 : null), net,
