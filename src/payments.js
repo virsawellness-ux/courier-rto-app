@@ -46,33 +46,38 @@ function toDate(v) {
  * PostEx track-order + payment-status answers -> { cod, charges, net, paid, paidOn, ref }
  * Field names differ a little between PostEx accounts, so we look for them by name.
  */
+// Same sums as the PostEx payment statement:
+// Net = COD - Shipping - GST (16% of shipping) - WH Income Tax (2% of COD) - WH Sales Tax (2% of COD)
+// e.g. COD 1,749: 1,749 - 132 - 21.12 - 34.98 - 34.98 = 1,525.92
+export const PX_GST = 0.16;
+export const PX_WH = 0.02;
+const r2 = (n) => Math.round(n * 100) / 100;
 export function readPostex(track, pay, isReturn) {
   const t = flat(track?.dist ?? track);
   const p = flat(pay?.dist ?? pay);
   const all = { ...t, ...p };
   const pick = (...keys) => { for (const k of keys) { const v = money(all[k]); if (v != null) return v; } return null; };
   const cod = pick('invoicepayment', 'codamount', 'cod', 'cashondelivery', 'collectedamount');
-  // Charges: PostEx shows the fee and tax (and on returns the reversal fee and tax)
-  const feeKeys = ['transactionfee', 'transactiontax', 'reversalfee', 'reversaltax'];
-  let charges = null;
-  if (feeKeys.some((k) => money(all[k]) != null)) charges = feeKeys.reduce((s, k) => s + (money(all[k]) || 0), 0);
-  else {
-    const any = Object.entries(all).filter(([k, v]) => /fee|tax|charge|deduction/.test(k) && !/invoice|status|id$|date/.test(k) && money(v) != null);
-    if (any.length) charges = any.reduce((s, [, v]) => s + money(v), 0);
-  }
-  // Money PostEx pays out (it can pay in parts: upfront, reserve, balance)
-  const parts = ['upfrontpayment', 'reservepayment', 'balancepayment'].map((k) => money(all[k])).filter((v) => v != null);
-  const partsSum = parts.reduce((s, v) => s + v, 0);
+  // Shipping: PostEx "transactionFee" (forward) and "reversalFee" (return)
+  const ship = pick('shippingcharges', 'shippingcharge', 'deliverycharges', 'transactionfee');
+  const rev = pick('reversalfee', 'returncharges');
+  const shipping = ship == null && rev == null ? null : (ship || 0) + (rev || 0);
+  // GST on shipping: from PostEx if given, else 16%
+  const taxGiven = [pick('gst', 'salestaxonservices'), pick('transactiontax'), pick('reversaltax')];
+  const gst = taxGiven.some((v) => v != null) ? taxGiven.reduce((a, v) => a + (v || 0), 0) : shipping != null ? r2(shipping * PX_GST) : null;
+  const codNow = isReturn ? 0 : cod; // returned parcel: no cash collected
+  // Withholding taxes (2% income + 2% sales) on the COD amount
+  const whInc = pick('whincometax', 'withholdingincometax', 'incometax') ?? (codNow ? r2(codNow * PX_WH) : 0);
+  const whSales = pick('whsalestax', 'withholdingsalestax') ?? (codNow ? r2(codNow * PX_WH) : 0);
+  const charges = shipping == null ? null : r2(shipping + (gst || 0) + whInc + whSales);
+  const net = charges == null ? null : r2((codNow || 0) - charges);
   const settledRaw = all.settle ?? all.settled ?? all.issettled ?? all.settlementstatus ?? all.paymentstatus;
-  const paid = settledRaw === true || /^(true|yes|settled|paid|1)$/i.test(String(settledRaw ?? '').trim());
   const paidOn = toDate(all.settlementdate || all.balancepaymentdate || all.reservepaymentdate || all.upfrontpaymentdate || all.paymentdate || all.paiddate);
+  const paid = settledRaw === true || /^(true|yes|settled|paid|1)$/i.test(String(settledRaw ?? '').trim()) || (paidOn !== '' && (pick('balancepayment', 'reservepayment', 'upfrontpayment') || 0) > 0);
   const ref = ['cprnumber_1', 'cprnumber_2', 'cprnumber_3', 'cprnumber', 'cpr', 'paymentreference', 'chequenumber']
     .map((k) => all[k]).filter((v) => v != null && String(v).trim() && String(v).trim() !== '0').map(String);
-  const codNow = isReturn ? 0 : cod; // returned parcel: no cash collected
-  let net = null;
-  if (partsSum > 0 && !isReturn) net = partsSum;
-  else if (charges != null) net = (codNow || 0) - charges; // without charges we don't know the real amount
-  return { cod: codNow, charges, net, paid: paid || (paidOn !== '' && partsSum > 0), paidOn, ref: [...new Set(ref)].join(', ') };
+  return { cod: codNow, charges, net, paid, paidOn, ref: [...new Set(ref)].join(', '),
+    detail: { shipping, gst, whInc, whSales }, calc: 2 };
 }
 
 async function pxGet(path, token) {
@@ -212,7 +217,7 @@ export async function refreshPayments({ force = false, max = 150 } = {}) {
     await savePayments(shop, added);
     const token = postexToken();
     const due = [...rows.values()]
-      .filter((r) => ((isPostex(r) && token) || isMnp(r)) && !r.paid && r.source !== 'report' && (force || !r.checkedAt || Date.now() - new Date(r.checkedAt).getTime() > 3 * 3600000))
+      .filter((r) => ((isPostex(r) && token) || isMnp(r)) && r.source !== 'report' && ((!r.paid) || (isPostex(r) && r.calc !== 2)) && (force || (isPostex(r) && r.calc !== 2) || !r.checkedAt || Date.now() - new Date(r.checkedAt).getTime() > 3 * 3600000))
       .sort((a, b) => String(a.checkedAt || '').localeCompare(String(b.checkedAt || '')))
       .slice(0, max);
     prog.total = due.length;
