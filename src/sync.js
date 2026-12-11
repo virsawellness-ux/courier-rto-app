@@ -1,6 +1,7 @@
 import { config, COURIER_INFO } from './config.js';
 import { listCandidateOrders, markReturned, markDelivered, fixReturnedShipping, clearReportCache } from './shopify.js';
-import { trackAny, isReturnStatus, isDeliveredStatus } from './couriers.js';
+import { trackAny, isReturnStatus, isDeliveredStatus, humanizeStatus } from './couriers.js';
+import { dexStatuses } from './dexhook.js';
 const getName = (k) => COURIER_INFO[k]?.name;
 
 // Each store has its own status, log and order list (kept in memory)
@@ -15,7 +16,7 @@ export const dropState = (shop) => states.delete(shop);
 function remember(o, t, r, action) {
   const state = getState();
   const prev = state.orders.get(o.id) || {};
-  if (r.temporary && prev.status) return; // courier busy: keep the last known status
+  if (!r.status && prev.status && (r.temporary || r.skipped)) return; // courier busy / no API: keep the last known status
   state.orders.set(o.id, {
     order: o.name, createdAt: o.createdAt, bookedAt: t.fulfillment?.createdAt || prev.bookedAt || '', tracking: t.number,
     courier: r.courier || t.company || '', status: r.status || '', error: r.error && !r.status ? r.error : '',
@@ -73,6 +74,7 @@ async function guarded(fn) {
     log({ error: e.message });
   } finally {
     state.running = false;
+    state.cand = null; // order list changed: DEX webhook reloads it
     if (summary.returned || summary.delivered) clearReportCache();
     state.lastRun = new Date().toISOString();
     state.lastSummary = summary;
@@ -87,10 +89,13 @@ export function runSync() {
     const down = new Set();      // couriers whose server is down in this run
     const tempInARow = {};       // courier key -> busy/slow answers in a row
     const tempCount = {};        // courier name -> parcels left for next run
+    const pushed = await dexStatuses().catch(() => new Map()); // statuses DEX sent us (webhook)
     for (const o of await listCandidateOrders()) {
       for (const t of tracksOf(o)) {
         summary.checked++;
-        const r = await trackAny(t.company, t.number, down);
+        const saved = pushed.get(String(t.number).trim().toUpperCase());
+        let r = await trackAny(t.company, t.number, down);
+        if (!r.status && saved) r = { courier: 'DEX', status: humanizeStatus(saved.status) };
         if (r.status) {
           if (r.courier) for (const [k, n] of Object.entries(tempInARow)) if (n && getName(k) === r.courier) tempInARow[k] = 0;
           await applyStatus(o, t, r, summary);
@@ -138,4 +143,60 @@ export function runImport(rows, courierName = 'CSV') {
     }
     summary.notFound = byTn.size - seen.size;
   });
+}
+
+// ---------- DEX webhook: one status update pushed by DEX ----------
+const CAND_TTL = 10 * 60 * 1000;
+async function candidates(force = false) {
+  const state = getState();
+  const c = state.cand;
+  if (c && !force && Date.now() - c.at < CAND_TTL) return c.list;
+  if (c && force && Date.now() - c.at < 2 * 60 * 1000) return c.list; // just refreshed, don't ask Shopify again
+  const list = await listCandidateOrders();
+  state.cand = { at: Date.now(), list };
+  return list;
+}
+
+function findOrder(list, ev) {
+  const tns = new Set([ev.tracking, ev.original].filter(Boolean));
+  for (const o of list) for (const t of tracksOf(o)) if (tns.has(String(t.number).trim().toUpperCase())) return { o, t };
+  const id = String(ev.orderId || '').toUpperCase();
+  if (id && id !== 'YOUR ORDER ID') {
+    for (const o of list) {
+      const legacy = String(o.id).split('/').pop();
+      if (o.name.replace(/^#/, '').toUpperCase() === id || legacy === id) {
+        const t = tracksOf(o)[0] || { number: ev.tracking, company: 'DEX', fulfillment: o.fulfillments[0] };
+        return { o, t };
+      }
+    }
+  }
+  return null;
+}
+
+const dexChains = new Map();
+export function applyDexUpdate(ev) {
+  const shop = config.shop;
+  const job = (dexChains.get(shop) || Promise.resolve()).then(() => applyDexOnce(ev));
+  dexChains.set(shop, job.catch(() => {}));
+  return job;
+}
+
+async function applyDexOnce(ev) {
+  const status = humanizeStatus(ev.status);
+  const r = { courier: 'DEX', status };
+  const final = isReturnStatus(status) || isDeliveredStatus(status);
+  let hit = findOrder(await candidates(), ev);
+  if (!hit && final) hit = findOrder(await candidates(true), ev);
+  if (!hit) {
+    if (final) log({ order: ev.orderId, tracking: ev.tracking, courier: 'DEX', status, note: 'DEX update received, but this order is not in the check list (already tagged, before the start order, cancelled or not fulfilled). Nothing changed.' });
+    return { matched: false };
+  }
+  const summary = { checked: 1, returned: 0, delivered: 0, errors: 0 };
+  await applyStatus(hit.o, hit.t, r, summary);
+  if (summary.returned || summary.delivered) {
+    clearReportCache();
+    const state = getState();
+    if (state.cand) state.cand.list = state.cand.list.filter((o) => o.id !== hit.o.id);
+  }
+  return { matched: true, order: hit.o.name, ...summary };
 }

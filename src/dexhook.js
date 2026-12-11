@@ -1,0 +1,101 @@
+// DEX (Daraz Express) pushes parcel status updates to us (webhook), instead of us asking DEX.
+// Each store has its own secret token. DEX sends it in the "api-token" header, so we know which store it is.
+// Every update is saved (so the hourly check can use it too) and applied to the Shopify order at once.
+import crypto from 'node:crypto';
+import { base, current } from './config.js';
+import { listActiveShops, getSnapshot, saveSnapshot } from './db.js';
+
+const SNAP = 'dex-status';
+const MAX_SAVED = 4000;
+
+// Same token every time for a store (made from ENCRYPTION_KEY + store name), nothing extra to save.
+export function dexToken(shop) {
+  const secret = base.encryptionKey || base.cronSecret;
+  if (!secret || !shop) return '';
+  return 'dex_' + crypto.createHmac('sha256', secret).update('dex-webhook|' + shop).digest('base64url').slice(0, 32);
+}
+
+const safeEq = (a, b) => {
+  const x = Buffer.from(String(a)); const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+
+let shopsCache = { at: 0, list: [] };
+export async function shopForToken(token) {
+  token = String(token || '').trim();
+  if (!token) return null;
+  const find = () => shopsCache.list.find((s) => safeEq(dexToken(s), token)) || null;
+  if (Date.now() - shopsCache.at < 5 * 60 * 1000) { const s = find(); if (s) return s; }
+  shopsCache = { at: Date.now(), list: await listActiveShops() };
+  return find();
+}
+
+// Pull the useful fields out of one DEX payload
+export function readDexPayload(p) {
+  if (!p || typeof p !== 'object') return null;
+  let props = p.properties;
+  if (typeof props === 'string') { try { props = JSON.parse(props); } catch { props = {}; } }
+  props = props && typeof props === 'object' ? props : {};
+  const s = (v, max = 100) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
+  const tracking = s(p.trackingNumber || props.originalTrackingNumber).toUpperCase();
+  const status = s(p.status);
+  if (!tracking || !status) return null;
+  const t = Number(p.processTime);
+  return {
+    tracking,
+    original: s(props.originalTrackingNumber).toUpperCase(),
+    orderId: s(p.externalOrderId).replace(/^#/, ''),
+    packageCode: s(p.packageCode),
+    status,
+    location: s(p.location),
+    at: Number.isFinite(t) && t > 0 ? new Date(t).toISOString() : new Date().toISOString(),
+    receivedAt: new Date().toISOString(),
+  };
+}
+
+// ---------- Saved statuses (one per tracking number, per store) ----------
+const memo = new Map(); // shop -> { map: Map(TRACKING -> entry), last, count }
+const chains = new Map(); // shop -> promise (one save at a time per store)
+
+async function load(shop) {
+  if (memo.has(shop)) return memo.get(shop);
+  const snap = await getSnapshot(shop, SNAP).catch(() => null);
+  const d = snap?.data || {};
+  const m = { map: new Map(Object.entries(d.parcels || {})), last: d.last || null, count: d.count || 0 };
+  memo.set(shop, m);
+  return m;
+}
+
+async function save(shop, m) {
+  const list = [...m.map.entries()].sort((a, b) => String(b[1].at).localeCompare(String(a[1].at))).slice(0, MAX_SAVED);
+  m.map = new Map(list);
+  await saveSnapshot(shop, SNAP, { parcels: Object.fromEntries(list), last: m.last, count: m.count });
+}
+
+// Save one update. Returns false when it is older than what we already have (updates can arrive out of order).
+export function rememberDex(shop, ev) {
+  const job = (chains.get(shop) || Promise.resolve()).then(async () => {
+    const m = await load(shop);
+    m.count++;
+    m.last = { at: ev.receivedAt, tracking: ev.tracking, order: ev.orderId, status: ev.status };
+    const old = m.map.get(ev.tracking);
+    const newer = !old || String(old.at) <= ev.at;
+    if (newer) m.map.set(ev.tracking, { status: ev.status, at: ev.at, order: ev.orderId, location: ev.location });
+    await save(shop, m);
+    return newer;
+  });
+  chains.set(shop, job.catch(() => {}));
+  return job;
+}
+
+// For the hourly check: Map(TRACKING -> { status, at, order }) of the current store
+export async function dexStatuses() {
+  return (await load(current().shop)).map;
+}
+
+export async function dexInfo(shop) {
+  const m = await load(shop);
+  return { last: m.last, count: m.count, parcels: m.map.size };
+}
+
+export const forgetDex = (shop) => memo.delete(shop);

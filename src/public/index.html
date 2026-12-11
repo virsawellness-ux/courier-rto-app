@@ -719,6 +719,25 @@ async function load() {
   log.innerHTML = s.log.map(l => `<tr><td>${new Date(l.at).toLocaleString()}</td><td>${esc(l.order)}<div class="muted">${esc(l.tracking)}</div></td><td>${esc(l.courier)}</td><td>${esc(l.status)}</td><td class="${l.error ? 'err' : l.note ? 'muted' : ''}">${esc(l.error || l.note || actionText[l.action] || l.action)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No activity yet</td></tr>';
 }
 const FIELDS = [['trackUrl', 'Tracking API URL ({tn} = tracking number)'], ['method', 'Method (GET or POST)'], ['headers', 'Headers (JSON, {token} = your key)'], ['body', 'Body (for POST)'], ['statusPath', 'Status field in the response']];
+function dexHookHtml(w) {
+  return `<div style="margin-top:8px;padding:10px;border:1px solid #d8dde3;border-radius:8px;background:#f7f9fb">
+    <b>DEX status webhook</b> <span class="muted">(DEX sends every status change here automatically. Works even when the DEX box above is unticked.)</span>
+    <div class="grid" style="margin-top:6px">
+      <label>Endpoint URL (give this to DEX)<input readonly value="${esc(w.url)}" onclick="this.select()" /></label>
+      <label>api-token (give this to DEX)<input readonly value="${esc(w.token || 'Set ENCRYPTION_KEY on Render first')}" onclick="this.select()" /></label>
+    </div>
+    <div style="margin-top:6px"><button type="button" class="secondary" data-copy="${esc(w.url)}">Copy URL</button> <button type="button" class="secondary" data-copy="${esc(w.token)}">Copy token</button> <span class="muted" id="dexLast">Checking...</span></div>
+  </div>`;
+}
+async function loadDexInfo() {
+  const el = document.getElementById('dexLast'); if (!el) return;
+  const d = await api('/api/dex-webhook').catch(() => ({}));
+  el.textContent = d.last ? `Last update from DEX: ${new Date(d.last.at).toLocaleString()} (${d.last.tracking}, ${d.last.status}) · ${d.count} updates, ${d.parcels} parcels` : 'No update received from DEX yet.';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-copy]'); if (!b) return;
+  navigator.clipboard?.writeText(b.dataset.copy).then(() => { const t = b.textContent; b.textContent = 'Copied'; setTimeout(() => b.textContent = t, 1500); }).catch(() => {});
+});
 async function loadSettings() {
   const r = await api('/api/settings');
   if (r.error) { sMsg.textContent = r.error; return; }
@@ -734,10 +753,12 @@ async function loadSettings() {
         ${['token', 'username', 'password'].filter(f => k !== 'mnp' && (k !== 'postex' || f === 'token')).map(f => `<label>${f === 'token' ? 'API key / token' : f[0].toUpperCase() + f.slice(1)}
           <input type="password" autocomplete="off" data-f="${f}" placeholder="${c.saved[f] ? 'Saved (type to replace)' : 'Not set'}" /></label>`).join('')}
       </div>
+      ${k === 'dex' && r.dexWebhook ? dexHookHtml(r.dexWebhook) : ''}
       <details style="margin-top:6px"><summary class="muted">API details${k === 'dex' ? ' (ask your courier for these)' : ' (already filled)'}</summary>
         <div class="grid">${FIELDS.map(([f, l]) => `<label>${l}<input data-f="${f}" value="${esc(c[f])}" /></label>`).join('')}</div>
       </details>
     </div>`).join('');
+  loadDexInfo();
 }
 async function saveSettings(e) {
   e.preventDefault();

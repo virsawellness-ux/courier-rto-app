@@ -18,6 +18,7 @@ function deepFind(obj, key, depth = 0) {
 }
 
 // "domestic_delivered" -> "Domestic Delivered"
+export const humanizeStatus = (s) => humanize(String(s || ''));
 const humanize = (s) => (/^[a-z0-9_]+$/i.test(s) && s.includes('_') ? s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : s);
 
 // Tracking events may come newest-first or oldest-first: sort oldest -> newest by time / tag id
@@ -76,9 +77,10 @@ function statusFromHtml(html) {
 const norm = (status) => String(status || '').toLowerCase().replace(/[\u2010-\u2015]/g, '-').replace(/\s+/g, ' ').trim();
 
 // Final return statuses of PostEx / M&P (parcel is back with the shipper or at origin)
-const BUILTIN_RETURN = /\breturned\b|return(ed)? to (shipper|vendor|origin|seller|sender)|return ?- ?reached at origin|\brto\b/;
+// ("delivered to seller" / "back to shipper": DEX style names for a parcel handed back to the store)
+const BUILTIN_RETURN = /\breturned\b|return(ed)? to (shipper|vendor|origin|seller|sender|merchant)|return ?- ?reached at origin|\brto\b|delivered (back )?to (shipper|vendor|origin|seller|sender|merchant)|back to (shipper|vendor|seller|sender|merchant)/;
 // Return still on the way: not final yet
-const RETURN_IN_PROGRESS = /return ?- ?in transit|return in process|return request|out for return/;
+const RETURN_IN_PROGRESS = /return ?- ?in transit|return in process|return request|out for return|return(ed)? (in transit|in progress|initiated|pending)|returning to/;
 
 export function isReturnStatus(status) {
   const s = norm(status);
