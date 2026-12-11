@@ -7,88 +7,281 @@
 <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <title>RTO Manager</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg:#f1f2f4; --card:#ffffff; --text:#1a1c1e; --muted:#616a75; --line:#e3e5e8; --soft:#f6f7f8;
-    --brand:#0f7a55; --brand-soft:#e6f4ee; --ok:#0f7a55; --ok-soft:#e6f4ee; --warn:#8a6100; --warn-soft:#fff4d6;
-    --bad:#c4291c; --bad-soft:#fdecea; --info:#2456c7; --info-soft:#e9effc; --dark:#1f2124;
-    --shadow:0 1px 0 rgba(26,28,30,.04), 0 1px 3px rgba(26,28,30,.06);
+    --bg:#f3f6f8; --card:#ffffff; --text:#0f172a; --ink2:#334155; --muted:#64748b; --subdued:#94a3b8; --line:#e5eaf0; --line2:#eef2f6; --soft:#f8fafc; --hover:#f7fafc;
+    --brand:#0f766e; --brand2:#0d9488; --brand-soft:#e6f8f4;
+    --ok:#047857; --ok-soft:#dcfce7; --ok-dot:#10b981;
+    --warn:#b45309; --warn-soft:#fef3c7; --warn-dot:#f59e0b;
+    --bad:#be123c; --bad-soft:#ffe4e6; --bad-dot:#f43f5e;
+    --info:#0369a1; --info-soft:#e0f2fe; --info-dot:#0ea5e9;
+    --att:#c2410c; --att-soft:#ffedd5;
+    --dark:#0f172a;
+    --c-del:#0d9488; --c-ret:#fb923c; --g1:#99f6e4; --g2:#0f766e; --gtrack:#d8ece7;
+    --shadow:0 1px 2px rgba(20,60,55,.04), 0 10px 30px -12px rgba(20,60,55,.12);
+    --shadow-lg:0 2px 4px rgba(20,60,55,.05), 0 20px 40px -16px rgba(20,60,55,.28);
+    --r:20px; --side:240px;
   }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
   ui-nav-menu { display:none; }
-  body { margin:0; font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased; }
-  main { max-width:1120px; margin:0 auto; padding:24px 16px 48px; }
-  .head { display:flex; align-items:center; gap:14px; margin-bottom:4px; }
-  .logo { width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg,#13976a,#0b5e42); display:grid; place-items:center; color:#fff; flex:none; box-shadow:var(--shadow); }
-  h1 { font-size:22px; line-height:1.2; margin:0; letter-spacing:-.01em; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; font:14px/1.55 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif; font-feature-settings:"cv11","ss01"; background:radial-gradient(900px 500px at 85% -10%, #d3f4ea 0%, transparent 60%), radial-gradient(700px 500px at 10% 110%, #dff1fb 0%, transparent 60%), var(--bg); background-attachment:fixed; color:var(--text); -webkit-font-smoothing:antialiased; }
+  a { color:var(--brand); text-decoration:none; font-weight:500; } a:hover { text-decoration:underline; }
+  code { background:var(--brand-soft); color:#115e59; border-radius:6px; padding:1px 6px; font-size:12px; }
+
+  /* ===== App shell: sidebar + main ===== */
+  .shell { display:flex; min-height:100vh; }
+  .side { position:sticky; top:0; height:100vh; width:var(--side); flex:none; display:flex; flex-direction:column; padding:22px 16px 16px; color:var(--ink2); background:rgba(255,255,255,.85); backdrop-filter:blur(14px); border-right:1px solid var(--line); z-index:30; }
+  .brand { display:flex; align-items:center; gap:11px; padding:0 8px 26px; }
+  .brand .logo { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; color:#fff; flex:none; background:linear-gradient(135deg,#2dd4bf,#0d9488 55%,#0f766e); box-shadow:0 8px 18px -6px rgba(13,148,136,.6), inset 0 1px 0 rgba(255,255,255,.35); }
+  .brand .logo svg { width:21px; height:21px; }
+  .brand b { display:block; color:var(--text); font-size:15px; font-weight:750; letter-spacing:-.01em; line-height:1.2; }
+  .brand span { font-size:12px; color:var(--muted); }
+  .sidenav { display:flex; flex-direction:column; gap:3px; }
+  .sidelabel { font-size:11px; font-weight:650; text-transform:uppercase; letter-spacing:.08em; color:var(--subdued); padding:18px 12px 6px; }
+  .sidenav a { position:relative; display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:12px; color:var(--muted); font-weight:550; text-decoration:none; transition:background .15s, color .15s; }
+  .sidenav a svg { width:19px; height:19px; flex:none; }
+  .sidenav a:hover { background:var(--brand-soft); color:var(--brand); }
+  .sidenav a.active { background:linear-gradient(135deg,#14b8a6,#0f766e); color:#fff; box-shadow:0 10px 20px -10px rgba(15,118,110,.75); }
+  .sidefoot { margin-top:auto; display:flex; align-items:center; gap:10px; padding:14px; border-radius:16px; background:linear-gradient(160deg,#ecf9f5,#eef8fc); border:1px solid #d2f1e9; }
+  .sidefoot .dot { width:9px; height:9px; border-radius:50%; background:#22c55e; box-shadow:0 0 0 4px rgba(34,197,94,.18); flex:none; }
+  .side.test .sidefoot .dot { background:#f59e0b; box-shadow:0 0 0 4px rgba(245,158,11,.18); }
+  .sidefoot b { display:block; color:var(--text); font-size:13px; font-weight:650; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:160px; }
+  .sidefoot span { font-size:12px; color:var(--muted); }
+
+  main { position:relative; flex:1; min-width:0; padding:30px 34px 64px; container-type:inline-size; }
+  main > * { position:relative; z-index:1; max-width:1280px; margin-left:auto; margin-right:auto; }
+
+  /* Page header (on the coloured band) */
+  .head { display:flex; align-items:center; gap:16px; padding:2px 0 6px; }
+  .head .logo { display:none; }
+  #greet { font-size:13px; font-weight:600; color:var(--brand); margin-bottom:2px; }
+  h1 { font-size:28px; line-height:1.2; margin:0; font-weight:750; letter-spacing:-.03em; color:var(--text); }
+  #pageSub { margin-top:4px; font-size:14px; color:var(--muted); }
   .muted { color:var(--muted); }
-  #pageSub { margin-top:2px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; margin-top:16px; box-shadow:var(--shadow); }
-  .card-h { display:flex; align-items:center; gap:10px; margin-bottom:4px; }
-  .card-h h2 { font-size:15px; margin:0; font-weight:650; }
-  .ico { width:30px; height:30px; border-radius:9px; display:grid; place-items:center; background:var(--brand-soft); color:var(--brand); flex:none; }
-  .ico svg { width:17px; height:17px; }
-  .ico.blue { background:var(--info-soft); color:var(--info); } .ico.amber { background:var(--warn-soft); color:var(--warn); } .ico.red { background:var(--bad-soft); color:var(--bad); }
-  .desc { color:var(--muted); font-size:13px; margin:0 0 12px 40px; }
-  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
-  .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:99px; font-size:12px; font-weight:550; border:1px solid var(--line); background:var(--card); white-space:nowrap; }
-  .pill::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; opacity:.8; }
-  .on { color:var(--ok); background:var(--ok-soft); border-color:transparent; }
-  .off { color:var(--muted); background:var(--soft); }
-  .warn { color:var(--warn); background:var(--warn-soft); border-color:transparent; }
-  .pill.err { color:var(--bad); background:var(--bad-soft); border-color:transparent; }
+
+  /* Section navigation (dashboard) */
+  .secnav { position:sticky; top:10px; z-index:20; display:flex; gap:2px; overflow-x:auto; scrollbar-width:none; margin-top:18px; padding:5px; border-radius:999px; background:rgba(255,255,255,.85); border:1px solid var(--line); backdrop-filter:saturate(180%) blur(10px); -webkit-backdrop-filter:saturate(180%) blur(10px); box-shadow:var(--shadow); width:max-content; max-width:100%; }
+  .secnav::-webkit-scrollbar { display:none; }
+  .secnav a { flex:none; color:var(--muted); font-weight:550; font-size:13px; padding:7px 16px; border-radius:999px; text-decoration:none; white-space:nowrap; transition:background .15s,color .15s; }
+  .secnav a:hover { color:var(--text); background:var(--soft); }
+  .secnav a.sel { background:var(--text); color:#fff; }
+
+  /* ===== Cards ===== */
+  .card { background:rgba(255,255,255,.88); backdrop-filter:blur(10px); border:1px solid rgba(255,255,255,.95); border-radius:var(--r); padding:20px 22px 22px; margin-top:18px; box-shadow:var(--shadow); }
+  .card-h { display:flex; align-items:center; gap:12px; margin-bottom:2px; min-height:36px; }
+  .card-h h2 { font-size:16px; line-height:22px; margin:0; font-weight:700; letter-spacing:-.01em; color:var(--text); display:flex; align-items:center; gap:8px; }
+  .ico { width:38px; height:38px; border-radius:12px; display:grid; place-items:center; color:var(--brand); flex:none; background:var(--brand-soft); border:1px solid #c9f1e7; }
+  .ico svg { width:18px; height:18px; }
+  .ico.blue { color:#0369a1; background:#e8f5fe; border-color:#d3ecfc; }
+  .ico.amber { color:#c2410c; background:#fff3e8; border-color:#ffe3c9; }
+  .ico.red { color:#be123c; background:#fff0f3; border-color:#ffdbe2; }
+  .desc { color:var(--muted); font-size:13px; margin:4px 0 16px 50px; max-width:920px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+
+  /* Status / top card on dashboard */
+  #topCard { padding:16px 20px; }
+  #topCard .topbar { gap:14px 20px; }
+
+  /* Banners */
+  .banner { display:flex; gap:12px; align-items:flex-start; padding:14px 18px; }
+  .banner::before { content:""; flex:none; width:22px; height:22px; background:currentColor; -webkit-mask:var(--bi) no-repeat center/22px; mask:var(--bi) no-repeat center/22px; }
+  .banner.warn { background:linear-gradient(90deg,#fffbeb,#fff7ed) !important; color:#b45309; border-color:#fde68a; --bi:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'/%3E%3Cpath d='M12 9v4M12 17h.01'/%3E%3C/svg%3E"); }
+  .banner > div { color:#422006; }
+  .banner a { text-decoration:underline; }
+
+  /* Badges / pills */
+  .pill { display:inline-flex; align-items:center; gap:7px; padding:4px 11px; border-radius:999px; font-size:12px; line-height:16px; font-weight:600; background:#f1f5f9; color:var(--ink2); border:0; white-space:nowrap; }
+  .pill::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+  .on { color:var(--ok); background:var(--ok-soft); }
+  .on::before { background:var(--ok-dot); box-shadow:0 0 0 3px rgba(16,185,129,.2); }
+  .off { color:var(--muted); background:#f1f5f9; }
+  .warn { color:var(--warn); background:var(--warn-soft); }
+  .pill.err { color:var(--bad); background:var(--bad-soft); }
   .pill.btn::before, #badges .pill:last-child::before { display:none; }
-  .err { color:var(--bad); }
-  button { font:inherit; background:var(--dark); color:#fff; border:1px solid var(--dark); border-radius:10px; padding:8px 16px; font-weight:600; cursor:pointer; transition:transform .05s, background .15s; box-shadow:0 1px 0 rgba(0,0,0,.15), inset 0 1px 0 rgba(255,255,255,.12); }
-  button:hover { background:#000; } button:active { transform:translateY(1px); }
-  button:disabled { opacity:.5; cursor:default; }
-  button.secondary { background:var(--card); color:var(--text); border-color:var(--line); box-shadow:var(--shadow); }
-  button.secondary:hover { background:var(--soft); }
-  select, input { font:inherit; border:1px solid #cfd3d8; border-radius:10px; padding:7px 11px; background:var(--card); color:var(--text); min-width:0; outline:none; transition:border-color .15s, box-shadow .15s; }
-  select:focus, input:focus { border-color:var(--brand); box-shadow:0 0 0 3px rgba(15,122,85,.15); }
-  input[type=file] { padding:5px 8px; }
-  label { display:flex; gap:6px; align-items:center; color:var(--muted); font-size:13px; }
-  .search { min-width:240px; padding-left:32px; background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23616a75' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px center; }
-  table { width:100%; border-collapse:separate; border-spacing:0; font-size:13px; }
-  th { text-align:left; font-size:12px; font-weight:600; color:var(--muted); background:var(--soft); padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  th:first-child { border-top-left-radius:10px; } th:last-child { border-top-right-radius:10px; }
-  td { padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; white-space:nowrap; }
-  tbody tr:hover td { background:#fafbfb; }
-  tbody tr:last-child td { border-bottom:0; }
-  .scroll { overflow-x:auto; border:1px solid var(--line); border-radius:10px; margin-top:12px; }
-  .scroll[hidden], .scroll:has(> table[hidden]) { display:none; }
-  .pill.btn { cursor:pointer; color:var(--text); font-weight:500; }
-  .pill.btn:hover { background:var(--soft); }
-  .pill.sel, .pill.sel:hover { background:var(--dark); color:#fff; border-color:var(--dark); }
-  .chip { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:550; background:var(--soft); color:var(--text); white-space:nowrap; }
+  #badges .pill:last-child { background:transparent; color:var(--muted); font-weight:500; padding-left:4px; }
+  .err { color:#e11d48; }
+  .pill.btn { cursor:pointer; color:var(--muted); background:#fff; box-shadow:inset 0 0 0 1px var(--line); font-weight:600; padding:6px 13px; font-size:13px; transition:all .15s; }
+  .pill.btn:hover { color:var(--text); box-shadow:inset 0 0 0 1px #cbd5e1; }
+  .pill.sel, .pill.sel:hover { background:var(--brand); color:#fff; box-shadow:0 6px 14px -8px rgba(15,118,110,.8); }
+  td .pill.btn { padding:2px 9px; font-size:12px; }
+  td .pill.btn.on { color:var(--ok); background:var(--ok-soft); box-shadow:none; } td .pill.btn.off { box-shadow:none; background:#f1f5f9; }
+  .chip { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:12px; line-height:16px; font-weight:600; background:#f1f5f9; color:#475569; white-space:nowrap; }
   .ret .chip, .chip.ret { background:var(--bad-soft); color:var(--bad); }
   .del .chip, .chip.del { background:var(--ok-soft); color:var(--ok); }
+  .chip.tr { background:var(--info-soft); color:var(--info); }
+  .chip.att { background:var(--att-soft); color:var(--att); }
+  .chip.ret::before, .chip.del::before, .chip.tr::before, .chip.att::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
   .ret, .del { font-weight:600; }
-  pre { white-space:pre-wrap; word-break:break-word; background:var(--soft); border:1px solid var(--line); padding:12px; border-radius:10px; max-height:260px; overflow:auto; font-size:12px; margin:12px 0 0; }
-  .stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; background:none; border:0; box-shadow:none; padding:0; }
-  .stat { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; box-shadow:var(--shadow); }
-  .stat .k { font-size:12px; color:var(--muted); font-weight:550; display:flex; align-items:center; gap:6px; }
-  .stat .k i { width:8px; height:8px; border-radius:50%; display:inline-block; }
-  .stat .v { font-size:26px; font-weight:700; letter-spacing:-.02em; margin-top:2px; }
-  .stat.click { cursor:pointer; transition:border-color .15s, box-shadow .15s; }
-  .stat.click:hover, .stat.click.sel { border-color:var(--dark); box-shadow:0 0 0 1px var(--dark); }
+
+  /* Buttons */
+  button { font:inherit; font-size:13px; line-height:20px; color:#fff; border:0; border-radius:12px; padding:8px 16px; font-weight:600; cursor:pointer; white-space:nowrap; background:linear-gradient(135deg,#14b8a6,#0f766e); box-shadow:0 1px 2px rgba(30,27,46,.12), 0 8px 18px -8px rgba(15,118,110,.7), inset 0 1px 0 rgba(255,255,255,.22); transition:transform .06s, filter .15s, box-shadow .15s; }
+  button:hover { filter:brightness(1.08); box-shadow:0 1px 2px rgba(15,23,42,.15), 0 12px 22px -8px rgba(15,118,110,.75), inset 0 1px 0 rgba(255,255,255,.22); }
+  button:active { transform:translateY(1px); }
+  button:disabled { opacity:.5; cursor:default; filter:none; transform:none; }
+  button.secondary { background:#fff; color:var(--ink2); box-shadow:inset 0 0 0 1px #d9e3e1, 0 1px 2px rgba(30,27,46,.04); }
+  button.secondary:hover { background:var(--soft); color:var(--text); box-shadow:inset 0 0 0 1px #bfd3cf, 0 1px 2px rgba(30,27,46,.06); filter:none; }
+  #runBtn { padding:10px 20px; font-size:14px; }
+  button:focus-visible, a:focus-visible, select:focus-visible, summary:focus-visible { outline:2px solid var(--brand2); outline-offset:2px; }
+
+  /* Inputs */
+  select, input, textarea { font:inherit; font-size:13px; border:1px solid #d9e3e1; border-radius:12px; padding:7px 12px; min-height:38px; background:#fff; color:var(--text); min-width:0; outline:none; transition:border-color .15s, box-shadow .15s; box-shadow:0 1px 2px rgba(15,23,42,.04); }
+  select { padding-right:32px; appearance:none; -webkit-appearance:none; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2364748b' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 10px center; cursor:pointer; }
+  select:hover, input:hover { border-color:#c3cbd9; }
+  select:focus, input:focus, textarea:focus { border-color:var(--brand2); box-shadow:0 0 0 4px rgba(13,148,136,.14); }
+  input[type=checkbox], input[type=radio] { min-height:0; width:17px; height:17px; padding:0; accent-color:var(--brand); cursor:pointer; flex:none; box-shadow:none; }
+  input[type=file] { padding:5px 6px; border-style:dashed; border-color:#c3cbd9; background:var(--soft); cursor:pointer; }
+  input[type=file]::file-selector-button { font:inherit; font-weight:600; border:0; border-radius:8px; padding:5px 12px; margin-right:10px; background:var(--brand-soft); color:var(--brand); cursor:pointer; }
+  input[readonly] { background:var(--soft); }
+  label { display:flex; gap:7px; align-items:center; color:var(--muted); font-size:13px; font-weight:500; }
+  .search { min-width:250px; padding-left:36px; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2394a3b8' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 12px center; }
+
+  /* Tables */
+  table { width:100%; border-collapse:separate; border-spacing:0; font-size:13px; }
+  th { text-align:left; font-size:11px; font-weight:650; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:var(--soft); padding:11px 14px; border-bottom:1px solid var(--line); white-space:nowrap; position:sticky; top:0; z-index:1; }
+  td { padding:12px 14px; border-bottom:1px solid var(--line2); vertical-align:top; white-space:nowrap; color:var(--ink2); }
+  td:first-child, th:first-child { padding-left:18px; }
+  tbody tr { transition:background .12s; }
+  tbody tr:hover td { background:var(--hover); }
+  tbody tr:last-child td { border-bottom:0; }
+  td b { color:var(--text); font-weight:650; }
+  td.muted[colspan] { text-align:center; padding:36px 12px; color:var(--subdued); white-space:normal; }
+  td button { padding:5px 12px; font-size:12px; }
+  .scroll { overflow:auto; border:1px solid var(--line); border-radius:16px; margin-top:14px; background:#fff; }
+  .scroll[hidden], .scroll:has(> table[hidden]) { display:none; }
+  pre { white-space:pre-wrap; word-break:break-word; background:#0f172a; color:#ede9fe; padding:14px 16px; border-radius:12px; max-height:280px; overflow:auto; font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; margin:14px 0 0; }
+
+  /* ===== KPI cards ===== */
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:16px; background:none; border:0; box-shadow:none; padding:0; }
+  .stat { --tone:#64748b; --tone-soft:#f1f5f9; position:relative; overflow:hidden; background:radial-gradient(120% 80% at 100% 0%, var(--tone-soft), transparent 60%), rgba(255,255,255,.9); border:1px solid rgba(255,255,255,.95); border-radius:var(--r); padding:18px 18px 16px; box-shadow:var(--shadow); min-width:0; }
+  .stat .k { font-size:13px; color:var(--muted); font-weight:600; display:flex; align-items:center; gap:10px; min-height:38px; }
+  .stat .k i { width:40px !important; height:40px !important; border-radius:13px; border:1px solid rgba(0,0,0,.04); display:grid; flex:none; background:var(--tone-soft) !important; color:var(--tone); position:relative; }
+  .stat .k i::before { content:""; position:absolute; inset:9px; background:currentColor; -webkit-mask:var(--icon) no-repeat center/contain; mask:var(--icon) no-repeat center/contain; }
+  .stat .v { font-size:clamp(22px,3cqi,36px); white-space:nowrap; line-height:38px; font-weight:750; letter-spacing:-.03em; margin-top:12px; color:var(--text); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .stat .muted { font-size:12px; }
+  .stat .muted b { color:var(--ink2); }
+  .stat.click { cursor:pointer; transition:box-shadow .2s, transform .2s, border-color .2s; }
+  .stat.click:hover { box-shadow:var(--shadow-lg); transform:translateY(-2px); }
+  .stat.click.sel { border-color:var(--tone); box-shadow:0 0 0 3px var(--tone-soft), var(--shadow-lg); }
+  .stat.click u { text-decoration:none; color:var(--brand); font-weight:600; }
+  .stat select { min-height:28px; padding:2px 26px 2px 10px !important; font-size:12px !important; border-radius:8px !important; background-position:right 6px center; }
+  /* tones + icons picked from the colour dot each card already has */
+  .stat:has(i[style*="var(--ok)"]) { --tone:#059669; --tone-soft:#d1fae5; --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m8 12.5 2.8 2.8L16.5 9.5'/%3E%3C/svg%3E"); }
+  .stat:has(i[style*="var(--bad)"]) { --tone:#e11d48; --tone-soft:#ffe4e6; --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 14 4 9l5-5'/%3E%3Cpath d='M4 9h10.5a5.5 5.5 0 0 1 0 11H11'/%3E%3C/svg%3E"); }
+  .stat:has(i[style*="var(--info)"]) { --tone:#0284c7; --tone-soft:#e0f2fe; --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 4h14v12H1z'/%3E%3Cpath d='M15 8h4l3 3v5h-7z'/%3E%3Ccircle cx='5.5' cy='18.5' r='2'/%3E%3Ccircle cx='18.5' cy='18.5' r='2'/%3E%3C/svg%3E"); }
+  .stat:has(i[style*="var(--warn)"]) { --tone:#d97706; --tone-soft:#fef3c7; --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'/%3E%3Cpath d='M12 9v4M12 17h.01'/%3E%3C/svg%3E"); }
+  .stat:has(i[style*="#8a94a0"]) { --tone:#0d9488; --tone-soft:#def6f0; --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7l9-4 9 4-9 4-9-4z'/%3E%3Cpath d='M3 7v10l9 4 9-4V7'/%3E%3Cpath d='M12 11v10'/%3E%3C/svg%3E"); }
+  .stat:has(i[style*="var(--dark)"]) { --tone:#db2777; --tone-soft:#fce7f3; --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 17l6-6 4 4 8-8'/%3E%3Cpath d='M15 7h6v6'/%3E%3C/svg%3E"); }
+
+  /* ===== Trend chart ===== */
+  .trend-grid { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:22px; margin-top:6px; }
+  .trend-chart { position:relative; min-height:260px; }
+  .trend-chart svg { display:block; width:100%; height:260px; overflow:visible; }
+  .trend-chart .gl { stroke:#efecf7; stroke-dasharray:3 4; stroke-width:1; }
+  .trend-chart .ax { fill:#94a3b8; font-size:11px; font-family:inherit; }
+  .trend-chart .hit { fill:transparent; cursor:pointer; }
+  .trend-chart .hit:hover { fill:rgba(13,148,136,.06); }
+  .legend { display:flex; gap:16px; font-size:12px; color:var(--muted); font-weight:600; }
+  .legend span { display:inline-flex; align-items:center; gap:7px; }
+  .legend i { width:10px; height:10px; border-radius:3px; display:inline-block; }
+  .lg-del { background:var(--c-del); } .lg-ret { background:var(--c-ret); }
+  .tip { position:absolute; pointer-events:none; z-index:5; background:#0f172a; color:#e2e8f0; border-radius:10px; padding:9px 12px; font-size:12px; line-height:1.6; box-shadow:0 10px 24px -8px rgba(15,23,42,.5); white-space:nowrap; transform:translate(-50%,-100%); margin-top:-10px; }
+  .tip b { color:#fff; }
+  .tip i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; }
+  .trend-side { background:linear-gradient(165deg,#f1fbf8,#f3faf9); border:1px solid #d9f1eb; border-radius:18px; padding:18px; display:flex; flex-direction:column; gap:12px; }
+  .ringbox { display:flex; align-items:center; gap:16px; }
+  .ringbox svg { width:104px; height:104px; flex:none; }
+  .ringbox .big { font-size:26px; font-weight:750; letter-spacing:-.03em; color:var(--text); line-height:1.1; }
+  .crow { display:grid; grid-template-columns:70px 1fr 44px; align-items:center; gap:10px; font-size:12px; color:var(--muted); }
+  .crow b { color:var(--text); font-weight:650; font-size:13px; }
+  .crow .bar { height:8px; border-radius:99px; background:var(--c-ret); overflow:hidden; display:flex; gap:2px; }
+  .crow .bar span { display:block; height:100%; background:var(--c-del); border-radius:99px; }
+  .crow .pct { text-align:right; color:var(--text); font-weight:650; font-variant-numeric:tabular-nums; }
+  .trend-empty { display:grid; place-items:center; height:240px; color:var(--subdued); }
+
   .topbar { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
   #last { font-size:13px; }
   details.card > summary { cursor:pointer; list-style:none; }
   details.card > summary::-webkit-details-marker { display:none; }
-  details.card > summary .chev { margin-left:auto; color:var(--muted); transition:transform .2s; }
+  details.card > summary .chev { margin-left:auto; color:var(--muted); transition:transform .2s; flex:none; }
   details.card[open] > summary .chev { transform:rotate(180deg); }
-  details.card[open] > summary { margin-bottom:12px; }
+  details.card[open] > summary { margin-bottom:14px; }
+  details:not(.card) > summary { cursor:pointer; font-weight:600; }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-  .grid2 > .card { margin-top:16px; }
-  @media (max-width:860px) { .stats { grid-template-columns:repeat(2,minmax(0,1fr)); } .grid2 { grid-template-columns:1fr; } .search { min-width:0; width:100%; } }
-  .sh { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:18px 0 6px; }
-  .chk { display:flex; gap:8px; align-items:flex-start; margin:8px 0; }
-  .chk input { margin-top:3px; }
-  .cour { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:8px 0; }
-  .cour .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:8px; margin-top:8px; }
-  .cour .grid label { text-align:left; display:flex; flex-direction:column; gap:2px; font-size:13px; }
+  .grid2 > .card { margin-top:18px; }
+  .sh { font-size:12px; text-transform:uppercase; letter-spacing:.07em; color:var(--brand); font-weight:700; margin:26px 0 10px; padding-top:20px; border-top:1px solid var(--line2); }
+  #setForm > .sh:first-child { border-top:0; padding-top:0; margin-top:14px; }
+  #setForm .desc { margin-left:0; }
+  .chk { display:flex; gap:10px; align-items:flex-start; margin:10px 0; color:var(--ink2); }
+  .chk input { margin-top:2px; }
+  .cour { border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin:10px 0; background:#fff; transition:border-color .2s, box-shadow .2s; }
+  .cour:has(> .chk input:checked) { border-color:#99f6e4; box-shadow:0 0 0 3px #e6f8f4; }
+  .cour .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin-top:10px; }
+  .cour .grid label { text-align:left; display:flex; flex-direction:column; align-items:stretch; gap:5px; font-size:12px; font-weight:600; }
+  textarea { width:100%; }
+
+  /* ===== Responsive ===== */
+  @container (max-width:880px) { .trend-grid { grid-template-columns:1fr; }  .grid2 { grid-template-columns:1fr; } .search { min-width:0; width:100%; } }
+  @media (max-width:960px) {
+    .shell { display:block; }
+    .side { position:sticky; top:0; height:auto; width:auto; flex-direction:row; align-items:center; gap:10px; padding:10px 12px; }
+    .brand { padding:0; } .brand > div { display:none; } .brand .logo { width:34px; height:34px; }
+    .sidenav { flex-direction:row; overflow-x:auto; scrollbar-width:none; gap:4px; }
+    .sidenav::-webkit-scrollbar { display:none; }
+    .sidelabel, .sidefoot { display:none; }
+    .sidenav a { flex:none; padding:7px 11px; font-size:13px; gap:7px; }
+    .sidenav a svg { width:16px; height:16px; }
+    .sidenav a.active::before { display:none; }
+    .secnav { top:64px; }
+  }
+  @media (max-width:640px) {
+    #payStats .stat .v, #adsStats .stat .v, #adsProfitStats .stat .v { font-size:clamp(17px,5.2cqi,22px); }
+    main { padding:18px 14px 48px; }
+    main::before, main::after { height:200px; }
+    .head { gap:12px; } .head .logo { width:40px; height:40px; border-radius:12px; } h1 { font-size:21px; } #pageSub { font-size:13px; }
+    .card { padding:16px; margin-top:14px; border-radius:14px; }
+    .stats { grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:12px; }
+    .stats > .stat:last-child:nth-child(odd of .stat) { grid-column:span 2; }
+    .stat { padding:14px; } .stat .v { font-size:clamp(18px,5.6cqi,24px); line-height:30px; margin-top:10px; }
+    .stat .k { gap:8px; font-size:12px; } .stat .k i { width:32px !important; height:32px !important; border-radius:10px; } .stat .k i::before { inset:8px; }
+    .desc { margin-left:0; margin-bottom:12px; }
+    .card-h { flex-wrap:wrap; }
+    .card-h > .row { width:100%; } .card-h > .row:first-child { width:auto; }
+    .row > label { flex-wrap:wrap; max-width:100%; }
+    label > input:not([type=checkbox]):not([type=radio]), label > select { max-width:100%; }
+    .row > label:has(input[type=date]) { flex:1 1 140px; } .row > label > input[type=date] { flex:1; }
+    .topbar > .row { width:100%; }
+    #runBtn, #payRefresh, #adsGo { flex:1 1 auto; }
+    #last { width:100%; }
+    td, th { padding:10px 12px; } td:first-child, th:first-child { padding-left:14px; }
+    #listCouriers, #counts, #payTabs, #revTabs, #repTabs { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; }
+    #repTabs .search { flex:none; width:200px; }
+    .trend-chart svg { height:220px; } .trend-chart { min-height:220px; }
+    .secnav { top:58px; }
+  }
+  .stats-h { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:6px 0 -2px; }
+  .stats-h b { font-size:15px; font-weight:700; letter-spacing:-.01em; }
+  .stats-h label { color:var(--ink2); font-weight:600; }
+  @media (max-width:640px) { .stats-h > div .muted { display:none; } }
+  .gauge { text-align:center; }
+  .gauge svg { width:100%; max-width:240px; height:auto; display:block; margin:0 auto; }
+  .gauge .gl2 { font-size:12px; color:var(--muted); font-weight:600; margin-top:-6px; }
+  .gstats { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .gstats div { background:#fff; border-radius:12px; padding:8px 10px; border:1px solid #d9f1eb; text-align:left; }
+  .gstats span { display:block; font-size:11px; color:var(--muted); font-weight:600; }
+  .gstats b { font-size:17px; font-weight:750; letter-spacing:-.02em; }
+  .gstats i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; }
+  .crow .bar { background:#fed7aa; }
+  @media (max-width:960px) {
+    .side { flex-direction:row; height:auto; padding:10px 12px; border-right:0; border-bottom:1px solid var(--line); }
+    .sidenav a.active { box-shadow:none; }
+  }
+  #payStats .stat .v, #adsStats .stat .v, #adsProfitStats .stat .v { font-size:clamp(18px,2.1cqi,30px); }
+  @media (min-width:641px) { .trend-chart svg { height:300px; } .trend-chart { min-height:300px; } }
 </style>
 </head>
 <body>
@@ -101,10 +294,27 @@
   <a href="/payments">Payments</a>
   <a href="/settings">Settings</a>
 </ui-nav-menu>
+<div class="shell">
+<aside class="side" id="side">
+  <div class="brand"><div class="logo"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg></div><div><b>Courier RTO</b><span>Manager</span></div></div>
+  <nav class="sidenav">
+    <a href="/" data-p="home"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Dashboard</span></a>
+    <a href="/delivered" data-p="delivered"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/></svg><span>Delivered</span></a>
+    <a href="/returned" data-p="returned"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span>Returned</span></a>
+    <div class="sidelabel">Money &amp; growth</div>
+    <a href="/payments" data-p="payments"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg><span>Payments</span></a>
+    <a href="/ads" data-p="ads"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>Ads ROAS</span></a>
+    <a href="/reviews" data-p="reviews"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg><span>Reviews</span></a>
+    <div class="sidelabel">Setup</div>
+    <a href="/settings" data-p="settings"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><span>Settings</span></a>
+  </nav>
+  <div class="sidefoot"><span class="dot"></span><div><b id="sideStore">Your store</b><span id="sideMode">Courier sync</span></div></div>
+</aside>
 <main>
   <div class="head">
     <div class="logo"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg></div>
     <div>
+      <div id="greet" hidden></div>
       <h1 id="pageTitle">Courier RTO Manager</h1>
       <div class="muted" id="pageSub">Syncs PostEx, M&amp;P and DEX delivery and return statuses to your Shopify orders.</div>
     </div>
@@ -113,10 +323,13 @@
     Please open this app from your Shopify admin (Apps &gt; Courier RTO Manager).
   </div>
   <div id="app" hidden>
-    <div class="card" id="setupCard" hidden style="border-color:var(--warn);background:var(--warn-soft)">
-      <b>Welcome!</b> To start, open <a href="/settings" id="setupLink">Settings</a>, turn on your courier and enter its API key. The app starts in <b>Test mode</b> (no changes in Shopify) until you switch it off.
+    <nav class="secnav" id="secNav" hidden>
+      <a href="#topCard" class="sel">Overview</a><a href="#stuckCard">Stuck parcels</a><a href="#dupCard">Double orders</a><a href="#ordCard">All orders</a><a href="#repCard">Product report</a><a href="#impCard">Upload report</a><a href="#logCard">Activity</a><a href="#trackCard">Test tracking</a>
+    </nav>
+    <div class="card banner warn" id="setupCard" hidden>
+      <div><b>Welcome!</b> To start, open <a href="/settings" id="setupLink">Settings</a>, turn on your courier and enter its API key. The app starts in <b>Test mode</b> (no changes in Shopify) until you switch it off.</div>
     </div>
-    <div class="card" id="testCard" hidden style="border-color:var(--warn);background:var(--warn-soft)"></div>
+    <div class="card banner warn" id="testCard" hidden></div>
     <div class="card" id="setCard" hidden>
       <div class="card-h"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><h2>Settings</h2></div>
       <form id="setForm">
@@ -147,7 +360,7 @@
         <div class="row" style="margin-top:16px"><button id="sSave">Save settings</button><span id="sMsg" class="muted"></span></div>
       </form>
     </div>
-    <div class="card">
+    <div class="card" id="topCard">
       <div class="topbar">
         <div class="row" id="badges"></div>
         <div class="row" style="margin-left:auto"><span class="muted" id="last"></span><button id="runBtn">Run check now</button></div>
@@ -160,11 +373,20 @@
       <button id="stApply" type="button">Apply</button>
     </div>
     <div class="card stats">
-      <div class="stat click" id="boxDel" title="Click to see the orders"><div class="k"><i style="background:var(--ok)"></i>Delivered <select id="stRange" style="margin-left:auto;padding:1px 6px;font-size:12px;border-radius:7px"><option value="7">7 days</option><option value="30">30 days</option><option value="all">All</option><option value="custom">Custom</option></select></div><div class="v" id="stDel">…</div><div class="muted" id="stDelBy" style="font-size:12px"></div><div class="muted" style="font-size:12px">from Shopify · <u>see orders</u></div></div>
+      <div class="stats-h"><div><b>Delivery results</b><span class="muted"> · delivered and returned orders from Shopify</span></div><label>Period <select id="stRange"><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="all">All time</option><option value="custom">Custom dates</option></select></label></div>
+      <div class="stat click" id="boxDel" title="Click to see the orders"><div class="k"><i style="background:var(--ok)"></i>Delivered </div><div class="v" id="stDel">…</div><div class="muted" id="stDelBy" style="font-size:12px"></div><div class="muted" style="font-size:12px">from Shopify · <u>see orders</u></div></div>
       <div class="stat click" id="boxRet" title="Click to see the orders"><div class="k"><i style="background:var(--bad)"></i>Returned</div><div class="v" id="stRet">…</div><div class="muted" id="stRetBy" style="font-size:12px"></div><div class="muted" style="font-size:12px">from Shopify · <u>see orders</u></div></div>
       <div class="stat"><div class="k"><i style="background:#8a94a0"></i>Open parcels checked</div><div class="v" id="stTotal">0</div><div class="muted" style="font-size:12px">not yet delivered/returned</div></div>
       <div class="stat"><div class="k"><i style="background:var(--info)"></i>In progress</div><div class="v" id="stProg">0</div><div class="muted" style="font-size:12px">with the courier</div></div>
       <div class="stat"><div class="k"><i style="background:var(--warn)"></i>Need attention</div><div class="v" id="stErr">0</div><div class="muted" style="font-size:12px">tracking errors</div></div>
+    </div>
+    <div class="card" id="trendCard">
+      <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
+        <div class="row" style="gap:12px"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 3v18h18"/><rect x="7" y="11" width="3" height="6"/><rect x="12" y="7" width="3" height="10"/><rect x="17" y="13" width="3" height="4"/></svg></span><h2>Delivered vs Returned</h2></div>
+        <div class="legend"><span><i class="lg-del"></i>Delivered</span><span><i class="lg-ret"></i>Returned</span></div>
+      </div>
+      <p class="desc" id="trendDesc">By order date. Same dates as the boxes above.</p>
+      <div class="trend-grid"><div class="trend-chart" id="trendChart"><div class="trend-empty">Loading…</div></div><div class="trend-side" id="trendSide"></div></div>
     </div>
     <div class="card" id="listCard" hidden>
       <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
@@ -194,7 +416,7 @@
       <p class="desc">Customers who placed more than one order in these days (same phone number, email, or same name + address). Check them before booking so the same customer does not get two parcels by mistake. <span id="dupInfo"></span></p>
       <div class="scroll" style="max-height:520px;overflow:auto"><table><thead><tr><th>Customer</th><th>Order</th><th>Order date</th><th>Products</th><th>Amount</th><th>Shopify</th><th>Courier</th><th>Tracking</th></tr></thead><tbody id="dupBody"><tr><td colspan="8" class="muted">Loading...</td></tr></tbody></table></div>
     </div>
-    <div class="card">
+    <div class="card" id="ordCard">
       <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
         <div class="row" style="gap:10px"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 3h15v13H1z"/><path d="M16 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></span><h2>Courier status of all orders</h2></div>
         <div class="row"><label>Order date <input id="ordFrom" type="date" /></label><label>to <input id="ordTo" type="date" /></label><button id="ordClear" class="secondary" type="button">All dates</button><button id="ordCsv" class="secondary" type="button">Download list</button>
@@ -224,7 +446,7 @@
       <div class="scroll"><table id="repTable" hidden><thead><tr><th>Product</th><th>SKU</th><th>Total quantity</th><th>Orders</th></tr></thead><tbody id="repBody"></tbody></table></div>
       <div class="scroll"><table id="ordTable" hidden><thead><tr><th>Order</th><th>Date</th><th>Product</th><th>SKU</th><th>Qty</th></tr></thead><tbody id="ordBody"></tbody></table></div>
     </div>
-    <div class="card">
+    <div class="card" id="impCard">
       <div class="card-h"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></svg></span><h2>Upload courier report (CSV / Excel)</h2></div>
       <p class="desc">For couriers without an API (like DEX): download the shipments report from the courier portal and upload it here. Delivered and returned orders will be updated in Shopify.</p>
       <div class="row">
@@ -238,7 +460,7 @@
       </div>
       <pre id="impOut" hidden></pre>
     </div>
-    <div class="card">
+    <div class="card" id="logCard">
       <div class="card-h"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg></span><h2>Shopify activity</h2></div>
       <p class="desc">What the app changed in Shopify (latest first).</p>
       <div class="scroll"><table><thead><tr><th>Time</th><th>Order</th><th>Courier</th><th>Status</th><th>Result</th></tr></thead><tbody id="log"></tbody></table></div>
@@ -621,7 +843,7 @@
 </textarea>
       <div class="row" style="margin-top:6px"><button type="button" id="copyStars">Copy</button><span class="muted" id="copyStarsMsg"></span></div>
     </details>
-    <details class="card">
+    <details class="card" id="trackCard">
       <summary class="card-h"><span class="ico red"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><h2>Test a tracking number</h2><svg class="chev" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
       <form class="row" id="trackForm">
         <input id="tn" placeholder="Tracking number" required />
@@ -633,9 +855,12 @@
     </details>
   </div>
 </main>
+</div>
 <script>
 const SESSION = '__SESSION__';
 const PAGE = '__PAGE__';
+if (PAGE === 'home') { const hr = new Date().getHours(); greet.hidden = false; greet.textContent = (hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening') + ' 👋'; }
+document.querySelectorAll('.sidenav a').forEach(a => a.classList.toggle('active', a.dataset.p === PAGE));
 // Inside Shopify admin keep shop/host in the URL when following our own links (e.g. "Settings")
 document.addEventListener('click', e => {
   const a = e.target.closest && e.target.closest('a[href^="/"]');
@@ -663,6 +888,8 @@ function parseCsv(text) {
   return rows.filter(r => r.some(c => c.trim())).map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] || '').trim()])));
 }
 let STUCK = [];
+// Badge colour for a courier status
+const tone = s => /return|rto|refus|cancel/i.test(s || '') ? ' ret' : /^delivered/i.test(s || '') ? ' del' : /fail|attempt|hold|problem|exception|not found/i.test(s || '') ? ' att' : /transit|out for|arrived|dispatch|on the way|route|picked/i.test(s || '') ? ' tr' : '';
 // Order date filter (YYYY-MM-DD from the date boxes; empty = no limit)
 const inDates = (o, f, t) => { const d = String(o.createdAt || '').slice(0, 10); return (!f.value || d >= f.value) && (!t.value || d <= t.value); };
 function renderStuck() {
@@ -673,7 +900,7 @@ function renderStuck() {
     .filter(o => o.age > days).sort((a, b) => b.age - a.age);
   stuckCount.textContent = STUCK.length;
   stuckCount.className = 'chip' + (STUCK.length ? ' ret' : '');
-  stuckBody.innerHTML = STUCK.slice(0, 500).map(o => `<tr><td>${esc(o.order)}</td><td>${esc(String(o.createdAt).slice(0, 10))}</td><td>${esc(String(o.bookedAt || '').slice(0, 10)) || '-'}</td><td><b>${o.age}</b></td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td><td><span class="chip">${esc(o.status)}</span></td></tr>`).join('')
+  stuckBody.innerHTML = STUCK.slice(0, 500).map(o => `<tr><td>${esc(o.order)}</td><td>${esc(String(o.createdAt).slice(0, 10))}</td><td>${esc(String(o.bookedAt || '').slice(0, 10)) || '-'}</td><td><b>${o.age}</b></td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td><td><span class="chip${tone(o.status)}">${esc(o.status)}</span></td></tr>`).join('')
     || `<tr><td colspan="7" class="muted">No parcels stuck for more than ${days} days</td></tr>`;
 }
 function renderOrders() {
@@ -693,7 +920,7 @@ function renderOrders() {
   ordPageInfo.textContent = ROWS.length ? `Page ${OPAGE} of ${pages} · showing ${from + 1}-${from + rows.length} of ${ROWS.length.toLocaleString()} orders` : '';
   ordPrev.disabled = OPAGE <= 1; ordNext.disabled = OPAGE >= pages;
   orders.innerHTML = rows.map(o => `<tr><td>${esc(o.order)}</td><td>${esc(String(o.createdAt || '').slice(0, 10))}</td><td>${esc(String(o.bookedAt || '').slice(0, 10)) || '-'}</td><td>${esc(o.tracking)}</td><td>${esc(o.courier)}</td>
-    <td class="${o.isReturn ? 'ret' : /^delivered/i.test(o.status) ? 'del' : ''}">${o.status ? `<span class="chip">${esc(o.status)}</span>` : esc((o.error && /No automatic tracking/.test(o.error) ? 'Use report upload' : o.error) || '-')}</td>
+    <td class="${o.isReturn ? 'ret' : /^delivered/i.test(o.status) ? 'del' : ''}">${o.status ? `<span class="chip${tone(o.status)}">${esc(o.status)}</span>` : esc((o.error && /No automatic tracking/.test(o.error) ? 'Use report upload' : o.error) || '-')}</td>
     <td>${esc(o.action ? (actionText[o.action] || o.action) : '-')}</td>
     <td>${new Date(o.checkedAt).toLocaleString()}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Click "Run check now" to load the status of every order</td></tr>';
 }
@@ -711,10 +938,11 @@ async function load() {
   b.push(s.dryRun ? '<span class="pill warn">TEST MODE</span>' : '<span class="pill on">LIVE</span>');
   setupCard.hidden = PAGE === 'settings' || s.couriers.some(c => c.enabled);
   testCard.hidden = PAGE !== 'home' || !s.dryRun || !s.lastRun;
-  if (!testCard.hidden) testCard.innerHTML = `<b>Test mode is ON:</b> the last check found <b>${nRet}</b> returned and <b>${ORDERS.filter(o => o.isDelivered).length}</b> delivered parcels, but nothing was changed in Shopify, so the Delivered / Returned boxes (which count Shopify tags) do not include them yet. When these look right, open <a href="/settings">Settings</a>, untick <b>Test mode</b> and Save. The next check will update Shopify.`;
+  if (!testCard.hidden) testCard.innerHTML = `<div><b>Test mode is ON:</b> the last check found <b>${nRet}</b> returned and <b>${ORDERS.filter(o => o.isDelivered).length}</b> delivered parcels, but nothing was changed in Shopify, so the Delivered / Returned boxes (which count Shopify tags) do not include them yet. When these look right, open <a href="/settings">Settings</a>, untick <b>Test mode</b> and Save. The next check will update Shopify.</div>`;
   for (const c of s.couriers) b.push(`<span class="pill ${c.enabled && c.configured ? 'on' : 'off'}">${esc(c.name)}: ${c.enabled && c.configured ? 'ON' : 'OFF'}</span>`);
   b.push(`<span class="pill">Every ${s.everyMinutes} min, ${s.startOrder ? 'orders from #' + s.startOrder + ' onwards' : 'last ' + s.lookbackDays + ' days'}</span>`);
   badges.innerHTML = b.join('');
+  sideStore.textContent = s.shop ? s.shop.name : 'Not connected'; sideMode.textContent = s.dryRun ? 'Test mode' : `Live · every ${s.everyMinutes} min`; side.classList.toggle('test', !!s.dryRun);
   last.textContent = s.running ? 'Running...' : s.lastRun ? `Last check ${new Date(s.lastRun).toLocaleString()} · ${s.lastSummary.returned} returns, ${s.lastSummary.delivered ?? 0} delivered, ${s.lastSummary.errors} errors${s.lastSummary.retryLater ? `, ${s.lastSummary.retryLater} to re-check (courier busy)` : ''}` : 'No check has run yet';
   log.innerHTML = s.log.map(l => `<tr><td>${new Date(l.at).toLocaleString()}</td><td>${esc(l.order)}<div class="muted">${esc(l.tracking)}</div></td><td>${esc(l.courier)}</td><td>${esc(l.status)}</td><td class="${l.error ? 'err' : l.note ? 'muted' : ''}">${esc(l.error || l.note || actionText[l.action] || l.action)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No activity yet</td></tr>';
 }
@@ -795,6 +1023,13 @@ bsBtn.onclick = async () => {
 };
 if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
   document.getElementById('app').hidden = false;
+  secNav.hidden = PAGE !== 'home';
+  if (PAGE === 'home') {
+    const navA = [...secNav.querySelectorAll('a')];
+    navA.forEach(x => x.onclick = e => { e.preventDefault(); const t = document.querySelector(x.getAttribute('href')); if (t) { if (t.tagName === 'DETAILS') t.open = true; window.scrollTo({ top: t.getBoundingClientRect().top + scrollY - secNav.offsetHeight - 8, behavior: 'smooth' }); } });
+    const markNav = () => { let cur = navA[0]; for (const x of navA) { const t = document.querySelector(x.getAttribute('href')); if (t && !t.hidden && t.getBoundingClientRect().top - secNav.offsetHeight - 24 <= 0) cur = x; } navA.forEach(x => x.classList.toggle('sel', x === cur)); if (cur.offsetParent) secNav.scrollLeft = Math.max(0, cur.offsetLeft - 40); };
+    addEventListener('scroll', () => requestAnimationFrame(markNav), { passive: true });
+  }
   filter.oninput = () => { OPAGE = 1; renderOrders(); };
   ordPrev.onclick = () => { OPAGE--; renderOrders(); orders.closest('.card').scrollIntoView({ behavior: 'smooth' }); };
   ordNext.onclick = () => { OPAGE++; renderOrders(); orders.closest('.card').scrollIntoView({ behavior: 'smooth' }); };
@@ -821,8 +1056,70 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     stDelBy.innerHTML = split(d); stRetBy.innerHTML = split(r);
     stDel.textContent = d.totalOrders != null ? d.totalOrders.toLocaleString() : '-';
     stRet.textContent = r.totalOrders != null ? r.totalOrders.toLocaleString() : '-';
+    renderTrend();
   }
   let TOT = {}, LIST = '', LISTC = '';
+  // Delivered vs Returned chart (from the same Shopify lists as the two boxes)
+  function renderTrend() {
+    if (trendCard.hidden) return;
+    const all = ((TOT.delivered || {}).orders || []).map(o => ({ ...o, k: 'd' })).concat(((TOT.returned || {}).orders || []).map(o => ({ ...o, k: 'r' }))).filter(o => o.date);
+    trendDesc.textContent = `By order date, ${TOT.label || ''}. Counted from Shopify tags, same as the boxes above. Point at a bar to see the numbers.`;
+    if (!all.length) { trendChart.innerHTML = '<div class="trend-empty">No delivered or returned orders in these dates</div>'; trendSide.innerHTML = ''; return; }
+    const DAY = 864e5, iso = t => new Date(t).toISOString().slice(0, 10);
+    const dates = all.map(o => String(o.date).slice(0, 10)).sort();
+    let start = dates[0], end = dates[dates.length - 1];
+    const v = stRange.value;
+    if (v !== 'all' && v !== 'custom') { start = iso(Date.now() - (Number(v) - 1) * DAY); end = iso(Date.now()); }
+    if (v === 'custom') { if (stFrom.value) start = stFrom.value; if (stTo.value) end = stTo.value; }
+    const t0 = Date.parse(start), days = Math.max(1, Math.round((Date.parse(end) - t0) / DAY) + 1);
+    const step = days > 120 ? 30 : days > 45 ? 7 : 1, n = Math.ceil(days / step);
+    const B = Array.from({ length: n }, (_, i) => ({ t: t0 + i * step * DAY, d: 0, r: 0 }));
+    for (const o of all) { const i = Math.floor((Date.parse(String(o.date).slice(0, 10)) - t0) / DAY / step); if (i >= 0 && i < n) B[i][o.k]++; }
+    const W = Math.max(280, trendChart.clientWidth || 600), H = matchMedia('(max-width:640px)').matches ? 220 : 300;
+    const pl = 34, pr = 6, pt = 12, pb = 26, pw = W - pl - pr, ph = H - pt - pb;
+    const mx = Math.max(4, ...B.map(b => b.d + b.r));
+    const mag = Math.pow(10, Math.floor(Math.log10(mx))), top = [1, 2, 4, 5, 8, 10].map(m => m * mag).find(x => x >= mx && Number.isInteger(x / 4)) || Math.ceil(mx / 4) * 4;
+    const y = c => pt + ph - c / top * ph, slot = pw / n, bw = Math.max(3, Math.min(30, slot * .62));
+    const fmt = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const every = Math.ceil(n / Math.max(2, Math.floor(pw / 70)));
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Delivered and returned orders over time">`;
+    for (let k = 0; k <= 4; k++) { const c = top * k / 4, yy = y(c); s += `<line class="gl" x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}"/><text class="ax" x="${pl - 8}" y="${yy + 4}" text-anchor="end">${Math.round(c * 10) / 10}</text>`; }
+    B.forEach((b, i) => {
+      const cx = pl + slot * i + slot / 2, x = cx - bw / 2, hd = b.d / top * ph, hr = b.r / top * ph, rad = Math.min(7, bw / 2);
+      const seg = (y0, h, col, round) => h <= 0 ? '' : round ? `<path d="M${x},${y0 + h} V${y0 + Math.min(rad, h)} Q${x},${y0} ${x + Math.min(rad, h)},${y0} H${x + bw - Math.min(rad, h)} Q${x + bw},${y0} ${x + bw},${y0 + Math.min(rad, h)} V${y0 + h} Z" fill="${col}"/>` : `<rect x="${x}" y="${y0}" width="${bw}" height="${h}" fill="${col}"/>`;
+      const yd = pt + ph - hd;
+      s += seg(yd, hd, 'var(--c-del)', !b.r);
+      if (b.r) s += seg(yd - hr - (b.d ? 2 : 0), hr, 'var(--c-ret)', true);
+      if (i % every === 0) s += `<text class="ax" x="${cx}" y="${H - 6}" text-anchor="middle">${fmt(b.t)}</text>`;
+      s += `<rect class="hit" data-i="${i}" x="${pl + slot * i}" y="${pt}" width="${slot}" height="${ph}"/>`;
+    });
+    s += `<line x1="${pl}" x2="${W - pr}" y1="${pt + ph}" y2="${pt + ph}" stroke="#cbd5e1"/></svg><div class="tip" hidden></div>`;
+    trendChart.innerHTML = s;
+    const tip = trendChart.querySelector('.tip');
+    trendChart.querySelectorAll('.hit').forEach(h => {
+      h.onmouseenter = h.ontouchstart = () => {
+        const b = B[h.dataset.i], tot = b.d + b.r, sc = trendChart.clientWidth / W;
+        const lbl = step === 1 ? fmt(b.t) : `${fmt(b.t)} – ${fmt(Math.min(b.t + (step - 1) * DAY, Date.parse(end)))}`;
+        tip.innerHTML = `<b>${lbl}</b><br><i style="background:var(--c-del)"></i>Delivered <b>${b.d}</b><br><i style="background:var(--c-ret)"></i>Returned <b>${b.r}</b>${tot ? `<br>Delivery rate <b>${Math.round(b.d / tot * 100)}%</b>` : ''}`;
+        tip.hidden = false; tip.style.left = Math.min(Math.max((pl + slot * h.dataset.i + slot / 2) * sc, 70), trendChart.clientWidth - 70) + 'px'; tip.style.top = y(tot) * sc + 'px';
+      };
+      h.onmouseleave = () => { tip.hidden = true; };
+    });
+    const D = all.filter(o => o.k === 'd').length, R = all.length - D, rate = D / (D + R);
+    const C = 2 * Math.PI * 42, by = {};
+    for (const o of all) { const c = o.courier || 'Other'; by[c] = by[c] || { d: 0, r: 0 }; by[c][o.k]++; }
+    const N = 30, cx = 120, cy = 112, R1 = 74, R2 = 100, on = Math.round(rate * N);
+    let g = '<svg viewBox="0 0 240 132" role="img" aria-label="Delivery success rate"><defs><linearGradient id="gg" x1="0" x2="1"><stop offset="0" style="stop-color:var(--g1)"/><stop offset="1" style="stop-color:var(--g2)"/></linearGradient></defs>';
+    for (let i = 0; i < N; i++) { const a = Math.PI - (i + .5) / N * Math.PI, c = Math.cos(a), sn = Math.sin(a);
+      g += `<line x1="${(cx + R1 * c).toFixed(1)}" y1="${(cy - R1 * sn).toFixed(1)}" x2="${(cx + R2 * c).toFixed(1)}" y2="${(cy - R2 * sn).toFixed(1)}" style="stroke:${i < on ? 'url(#gg)' : 'var(--gtrack)'}" stroke-width="6.5" stroke-linecap="round"/>`; }
+    g += `<text x="${cx}" y="${cy - 14}" text-anchor="middle" font-size="34" font-weight="800" style="fill:var(--text)" letter-spacing="-1">${(rate * 100).toFixed(1)}%</text></svg>`;
+    trendSide.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:15px">Success rate</b><span class="muted" style="font-size:12px">${TOT.label || ''}</span></div>
+      <div class="gauge">${g}<div class="gl2">of finished parcels were delivered</div></div>
+      <div class="gstats"><div><span><i style="background:var(--c-del)"></i>Delivered</span><b>${D.toLocaleString()}</b></div><div><span><i style="background:var(--c-ret)"></i>Returned</span><b>${R.toLocaleString()}</b></div></div>
+      <div class="muted" style="font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.07em;margin-top:4px">By courier</div>` +
+      Object.entries(by).sort((a, b) => (b[1].d + b[1].r) - (a[1].d + a[1].r)).map(([c, x]) => { const p = x.d / (x.d + x.r); return `<div class="crow" title="${esc(c)}: ${x.d} delivered, ${x.r} returned"><b>${esc(c)}</b><div class="bar"><span style="width:${p * 100}%"></span></div><span class="pct">${Math.round(p * 100)}%</span></div>`; }).join('');
+  }
+  let rtT; addEventListener('resize', () => { clearTimeout(rtT); rtT = setTimeout(renderTrend, 150); });
   function showList(kind) {
     LIST = kind; const data = TOT[kind] || {}; const all = data.orders || [];
     listCard.hidden = false; boxDel.classList.toggle('sel', kind === 'delivered'); boxRet.classList.toggle('sel', kind === 'returned');
