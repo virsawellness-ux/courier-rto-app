@@ -11,7 +11,6 @@ import { shopName, productReport, gql, orderCheck, ordersBeforeStart } from './s
 import { duplicateOrders, explainError } from './duplicates.js';
 import { deleteSnapshots, initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
 import { adsReport, checkAccounts, cleanAccounts, clearAdsCache, refreshPreset } from './ads.js';
-import { listAdvice, addAdvice } from './advice.js';
 import { refreshPayments, importPayments, paymentsList, postexRaw, mnpRaw } from './payments.js';
 import { productInfo, syncProduct, allProducts, uploadPhoto, photosFromUrls, resolvePhotos, deletePhotos, orderHasProduct, NS as REVIEWS_NS } from './reviews.js';
 
@@ -503,7 +502,7 @@ async function saveAds(req, ads, clear = true) {
   const settings = { ...(rec.settings || {}), ads };
   await saveShop(req.ctx.shop, { ...rec, settings, shop: undefined, active: undefined });
   req.ctx.settings = mergeSettings(settings);
-  if (clear) { clearAdsCache(); await deleteSnapshots(req.ctx.shop, ['shipper-advice']).catch(() => {}); }
+  if (clear) { clearAdsCache(); await deleteSnapshots(req.ctx.shop).catch(() => {}); }
 }
 
 app.get('/api/ads/settings', requireShop, (req, res) => {
@@ -581,14 +580,6 @@ app.get('/api/payments/check', requireShop, async (req, res) => {
   const tn = String(req.query.tn || '').trim();
   try { res.json(courierFromNumber(tn) === 'mnp' ? await mnpRaw(tn) : await postexRaw(tn)); }
   catch (e) { res.status(400).json({ error: e.message }); }
-});
-
-// ---------- Shipper advice on stuck parcels ----------
-app.get('/api/advice', requireShop, async (_req, res) => {
-  try { res.json(await listAdvice()); } catch (e) { res.status(500).json({ error: e.message }); }
-});
-app.post('/api/advice', requireShop, async (req, res) => {
-  try { res.json(await addAdvice(req.body || {})); } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
 app.post('/api/run', requireShop, async (_req, res) => res.json(await runSync()));

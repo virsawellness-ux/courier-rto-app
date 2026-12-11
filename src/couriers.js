@@ -48,6 +48,67 @@ function getPath(obj, path) {
   }, obj);
 }
 
+// ---------- Shipper advice (re-attempt / return) given by an agent in the courier portal ----------
+// Looks through the courier's whole answer (tracking history or PostEx shipper-advice list) for an
+// event that says re-attempt / shipper advice, and returns the newest one: { label, at } or null.
+const ADVICE_TEXT = /re[\s-]?attempt|shipper[\s-]?advi[cs]e/i;
+const DATE_KEY = /time|date|updated|created|stamp/i;
+function parseWhen(v) {
+  const t = String(v || '').trim();
+  if (!t) return NaN;
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?/i.exec(t);
+  if (m) {
+    let h = +(m[4] || 0); if (m[7]) h = (h % 12) + (/pm/i.test(m[7]) ? 12 : 0);
+    return Date.UTC(+m[3], +m[1] - 1, +m[2], h, +(m[5] || 0), +(m[6] || 0)) - 5 * 3600000; // courier times are Pakistan time
+  }
+  const d = Date.parse(t);
+  return Number.isNaN(d) ? NaN : d;
+}
+export function adviceFromRaw(raw, { numeric = false } = {}) {
+  let best = null;
+  const seen = new Set();
+  const walk = (o, depth) => {
+    if (!o || typeof o !== 'object' || depth > 8 || seen.has(o)) return;
+    seen.add(o);
+    if (!Array.isArray(o)) {
+      let label = '';
+      for (const [k, v] of Object.entries(o)) {
+        if (typeof v === 'string' && ADVICE_TEXT.test(v) && !DATE_KEY.test(k)) { label = v.trim(); break; }
+      }
+      // PostEx shipper-advice list may only carry the number: 2 = re-attempt, 1 = return
+      if (!label && numeric) {
+        for (const [k, v] of Object.entries(o)) {
+          if (/advice|statusid/i.test(k) && (v === 2 || v === '2')) { label = 'Re-attempt'; break; }
+          if (/advice/i.test(k) && typeof v === 'string' && /return/i.test(v)) { label = v.trim(); break; }
+        }
+      }
+      if (label) {
+        let at = NaN;
+        for (const [k, v] of Object.entries(o)) if (DATE_KEY.test(k) && typeof v === 'string') { at = parseWhen(v); if (!Number.isNaN(at)) break; }
+        const item = { label: humanize(label).slice(0, 60), at: Number.isNaN(at) ? '' : new Date(at).toISOString() };
+        if (!best || (item.at && (!best.at || item.at > best.at))) best = item;
+      }
+    }
+    for (const v of Object.values(o)) walk(v, depth + 1);
+  };
+  walk(raw, 0);
+  return best;
+}
+
+// PostEx: their official "get shipper advice" list for one parcel (needs the PostEx API key)
+export async function postexAdvice(tn) {
+  const token = getCouriers().find((c) => c.key === 'postex')?.secrets.token;
+  if (!token) return null;
+  for (const base of ['https://api.postex.pk/services/integration/api/order', 'https://api.postex.pk/service/integration/api/order']) {
+    const { res, text } = await courierFetch('PostEx', `${base}/v1/get-shipper-advice/${encodeURIComponent(tn)}`, { headers: { token, Accept: 'application/json' } });
+    if (res.status === 404 && !/statusCode/.test(text)) continue;
+    if (!res.ok) return null;
+    let json; try { json = JSON.parse(text); } catch { return null; }
+    return adviceFromRaw(json?.dist ?? json, { numeric: true });
+  }
+  return null;
+}
+
 // Agar STATUS_PATH set nahi, to response mein status jaisa koi bhi field dhoondo
 function guessStatus(obj, depth = 0) {
   if (!obj || typeof obj !== 'object' || depth > 5) return undefined;

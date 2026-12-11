@@ -124,22 +124,6 @@
   button:active { transform:translateY(1px); }
   button:disabled { opacity:.5; cursor:default; filter:none; transform:none; }
   button.secondary { background:#fff; color:var(--ink2); box-shadow:inset 0 0 0 1px #d9e3e1, 0 1px 2px rgba(30,27,46,.04); }
-  .adv { display:flex; flex-direction:column; gap:3px; min-width:130px; max-width:160px; white-space:normal; }
-  .adv .top { display:flex; align-items:center; gap:6px; }
-  .adv small.rm { white-space:normal; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
-  button.advlink { background:none; box-shadow:none; color:var(--brand); padding:0; font-size:12px; font-weight:600; text-decoration:underline; }
-  button.advlink:hover { background:none; filter:none; color:var(--brand2); }
-  .adv small { color:var(--muted); font-size:11.5px; line-height:15px; }
-  .adv small.ok { color:var(--ok); } .adv small.bad { color:var(--bad); white-space:normal; }
-  button.advbtn { padding:4px 10px; font-size:12px; border-radius:999px; align-self:flex-start; }
-  #advBox { position:fixed; inset:0; z-index:9999; background:rgba(15,23,42,.45); display:none; align-items:center; justify-content:center; padding:16px; }
-  #advBox.open { display:flex; }
-  #advBox .panel { background:#fff; border-radius:var(--r); box-shadow:var(--shadow-lg); width:100%; max-width:440px; padding:22px; display:flex; flex-direction:column; gap:12px; }
-  #advBox h3 { margin:0; font-size:17px; } #advBox label { display:flex; flex-direction:column; align-items:stretch; text-align:left; gap:5px; font-weight:600; font-size:13px; color:var(--ink2); }
-  #advBox input[type=text], #advBox textarea { width:100%; box-sizing:border-box; }
-  #advBox .choice { display:flex; gap:8px; } #advBox .choice label { flex:1; flex-direction:row; align-items:center; gap:8px; border:1px solid var(--line); border-radius:12px; padding:10px 12px; cursor:pointer; }
-  #advBox .choice label:has(input:checked) { border-color:var(--brand2); background:var(--brand-soft); }
-  #advBox .hist { max-height:140px; overflow:auto; font-size:12px; color:var(--muted); border-top:1px solid var(--line2); padding-top:8px; }
   button.secondary:hover { background:var(--soft); color:var(--text); box-shadow:inset 0 0 0 1px #bfd3cf, 0 1px 2px rgba(30,27,46,.06); filter:none; }
   #runBtn { padding:10px 20px; font-size:14px; }
   button:focus-visible, a:focus-visible, select:focus-visible, summary:focus-visible { outline:2px solid var(--brand2); outline-offset:2px; }
@@ -410,7 +394,7 @@
         <div class="row" style="gap:10px"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></span><h2>Stuck parcels <span class="chip" id="stuckCount" style="margin-left:4px">0</span></h2></div>
         <div class="row"><label>Order date <input id="stFromD" type="date" /></label><label>to <input id="stToD" type="date" /></label><label>Older than <input id="stuckDays" type="number" min="1" value="7" style="width:70px" /> days</label><button id="stuckCsv" class="secondary" type="button">Download list</button></div>
       </div>
-      <p class="desc">Parcels still in transit (not delivered or returned) for more than this many days since the order was placed. Ask the courier about these. After you give re-attempt (or return) advice in the courier portal, click <b>Give advice</b> here: your name and the time are saved so the whole team can see it.</p>
+      <p class="desc">Parcels still in transit (not delivered or returned) for more than this many days since the order was placed. Ask the courier about these. <b>Shipper advice</b> shows when an agent already asked for a re-attempt in the courier portal (read automatically from PostEx / M&amp;P).</p>
       <div class="scroll" style="max-height:440px;overflow:auto"><table><thead><tr><th>Order</th><th>Order date</th><th>Booking date</th><th>Days</th><th>Tracking</th><th>Courier</th><th>Current status</th><th>Shipper advice</th></tr></thead><tbody id="stuckBody"></tbody></table></div>
     </div>
     <div class="card" id="dupCard">
@@ -864,16 +848,6 @@
   </div>
 </main>
 </div>
-<div id="advBox"><div class="panel">
-  <h3>Shipper advice</h3>
-  <div class="muted" id="advWhat"></div>
-  <div class="choice"><label><input type="radio" name="advAct" value="reattempt" checked /> Re-attempt</label><label><input type="radio" name="advAct" value="return" /> Return</label></div>
-  <label>Your name (agent)<input id="advBy" type="text" maxlength="60" placeholder="e.g. Ali" /></label>
-  <label>Remarks (optional)<textarea id="advNote" rows="2" maxlength="300" placeholder="e.g. Customer will be home after 5 pm"></textarea></label>
-  <div id="advErr" class="bad" style="color:var(--bad);font-size:13px"></div>
-  <div class="row" style="justify-content:flex-end;gap:8px"><button type="button" class="secondary" id="advCancel">Cancel</button><button type="button" id="advSave">Save advice</button></div>
-  <div class="hist" id="advHist"></div>
-</div></div>
 <script>
 const SESSION = '__SESSION__';
 const PAGE = '__PAGE__';
@@ -906,35 +880,10 @@ function parseCsv(text) {
   return rows.filter(r => r.some(c => c.trim())).map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] || '').trim()])));
 }
 let STUCK = [];
-// Shipper advice saved per tracking number: { TRACKING: [newest first] }
-let ADVICE = {};
-const advWhen = t => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-const isPx = o => /postex/i.test(o.courier || '');
-function advCell(o) {
-  const a = (ADVICE[o.tracking] || [])[0];
-  if (!a) return `<div class="adv"><button type="button" class="secondary advbtn" data-adv="${esc(o.tracking)}">Give advice</button></div>`;
-  const btn = `<button type="button" class="advlink" data-adv="${esc(o.tracking)}">Give advice again</button>`;
-  const n = (ADVICE[o.tracking] || []).length;
-  const cour = a.sent ? `<small class="ok">✓ Sent to ${esc(o.courier || 'courier')}</small>` : a.courierMsg && !/only/.test(a.courierMsg) ? `<small class="bad">Not sent: ${esc(a.courierMsg)}</small>` : '';
-  return `<div class="adv"><div class="top"><span class="chip ${a.action === 'return' ? 'ret' : 'att'}">${esc(a.label)}${n > 1 ? ` ×${n}` : ''}</span></div><small>by <b>${esc(a.by)}</b> · ${esc(advWhen(a.at))}</small>${a.remarks ? `<small class="rm" title="${esc(a.remarks)}">“${esc(a.remarks)}”</small>` : ''}${cour}<div>${btn}</div></div>`;
-}
-async function loadAdvice() {
-  try { const r = await api('/api/advice'); if (r && !r.error) { ADVICE = r; renderStuck(); } } catch { /* keep old */ }
-}
-let ADV_ROW = null;
-function openAdvice(tn) {
-  const o = STUCK.find(x => x.tracking === tn); if (!o) return;
-  ADV_ROW = o;
-  advWhat.textContent = `${o.order} · ${o.courier || ''} · ${o.tracking} · ${o.status || ''}`;
-  advBy.value = localStorage.getItem('advBy') || '';
-  advNote.value = ''; advErr.textContent = '';
-  advBox.querySelector('input[value=reattempt]').checked = true;
-  const h = ADVICE[o.tracking] || [];
-  advHist.innerHTML = h.length ? '<b>Earlier advice</b><br>' + h.map(a => `${esc(advWhen(a.at))} · ${esc(a.label)} by ${esc(a.by)}${a.remarks ? ' · ' + esc(a.remarks) : ''}${a.sent ? ' · sent' : ''}`).join('<br>') : '';
-  advHist.style.display = h.length ? '' : 'none';
-  advBox.classList.add('open');
-  (advBy.value ? advNote : advBy).focus();
-}
+// Re-attempt advice an agent gave in the courier portal (found by the server in the courier's tracking data)
+const advWhen = t => t ? new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+const advText = a => !a ? '' : /return/i.test(a.label) && !/attempt/i.test(a.label) ? 'Return' : 'Re-attempt';
+const advCell = o => o.advice ? `<span class="chip ${advText(o.advice) === 'Return' ? 'ret' : 'att'}">${advText(o.advice)}</span>${o.advice.at ? `<div class="muted" style="font-size:11.5px;margin-top:3px">${esc(advWhen(o.advice.at))}</div>` : ''}` : '<span class="muted">-</span>';
 // Badge colour for a courier status
 const tone = s => /return|rto|refus|cancel/i.test(s || '') ? ' ret' : /^delivered/i.test(s || '') ? ' del' : /fail|attempt|hold|problem|exception|not found/i.test(s || '') ? ' att' : /transit|out for|arrived|dispatch|on the way|route|picked/i.test(s || '') ? ' tr' : '';
 // Order date filter (YYYY-MM-DD from the date boxes; empty = no limit)
@@ -973,7 +922,6 @@ function renderOrders() {
 }
 
 async function load() {
-  loadAdvice();
   const s = await api('/api/status');
   ORDERS = s.orders || []; renderOrders(); renderStuck();
   const nDel = ORDERS.filter(o => o.isDelivered || /^delivered/i.test(o.status || '')).length;
@@ -1233,27 +1181,10 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
   };
   if (PAGE === 'home') { loadDup(); setInterval(loadDup, 10 * 60 * 1000); }
   stuckDays.oninput = renderStuck;
-  stuckBody.addEventListener('click', e => { const b = e.target.closest('[data-adv]'); if (b) openAdvice(b.dataset.adv); });
-  advCancel.onclick = () => advBox.classList.remove('open');
-  advBox.addEventListener('click', e => { if (e.target === advBox) advBox.classList.remove('open'); });
-  advSave.onclick = async () => {
-    const o = ADV_ROW; if (!o) return;
-    const by = advBy.value.trim();
-    if (!by) { advErr.textContent = 'Please write your name.'; advBy.focus(); return; }
-    localStorage.setItem('advBy', by);
-    advSave.disabled = true; advSave.textContent = 'Saving…'; advErr.textContent = '';
-    try {
-      const r = await api('/api/advice', { method: 'POST', body: JSON.stringify({ tracking: o.tracking, order: o.order, courier: o.courier, by, remarks: advNote.value.trim(), action: advBox.querySelector('input[name=advAct]:checked').value, toCourier: false }) });
-      if (r.error) { advErr.textContent = r.error; return; }
-      ADVICE[r.tracking] = r.history; renderStuck();
-      advBox.classList.remove('open');
-    } catch (e) { advErr.textContent = 'Could not save. Please try again.'; }
-    finally { advSave.disabled = false; advSave.textContent = 'Save advice'; }
-  };
   stuckCsv.onclick = () => {
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const lines = [['Order', 'Order date', 'Booking date', 'Days', 'Tracking', 'Courier', 'Status', 'Advice', 'Advice by', 'Advice time'].map(q).join(',')]
-      .concat(STUCK.map(o => [o.order, String(o.createdAt).slice(0, 10), String(o.bookedAt || '').slice(0, 10), o.age, o.tracking, o.courier, o.status, ((ADVICE[o.tracking] || [])[0] || {}).label || '', ((ADVICE[o.tracking] || [])[0] || {}).by || '', ((ADVICE[o.tracking] || [])[0] || {}).at ? advWhen(ADVICE[o.tracking][0].at) : ''].map(q).join(',')));
+    const lines = [['Order', 'Order date', 'Booking date', 'Days', 'Tracking', 'Courier', 'Status', 'Shipper advice', 'Advice time'].map(q).join(',')]
+      .concat(STUCK.map(o => [o.order, String(o.createdAt).slice(0, 10), String(o.bookedAt || '').slice(0, 10), o.age, o.tracking, o.courier, o.status, advText(o.advice), o.advice ? advWhen(o.advice.at) : ''].map(q).join(',')));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
     a.download = `stuck-parcels-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
