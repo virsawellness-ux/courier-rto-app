@@ -233,9 +233,10 @@ export async function saveSnapshot(shop, key, data) {
   fs.writeFileSync(SFILE, JSON.stringify(all));
 }
 
-export async function deleteSnapshots(shop) {
-  if (pool) { await pool.query('DELETE FROM snapshots WHERE shop=$1', [shop]); return; }
-  try { const all = JSON.parse(fs.readFileSync(SFILE, 'utf8')); for (const k of Object.keys(all)) if (k.startsWith(shop + '|')) delete all[k]; fs.writeFileSync(SFILE, JSON.stringify(all)); } catch { /* none */ }
+// keep: snapshot keys to leave alone (e.g. saved shipper advice when only ads reports are cleared)
+export async function deleteSnapshots(shop, keep = []) {
+  if (pool) { await pool.query('DELETE FROM snapshots WHERE shop=$1 AND NOT (key = ANY($2))', [shop, keep]); return; }
+  try { const all = JSON.parse(fs.readFileSync(SFILE, 'utf8')); for (const k of Object.keys(all)) if (k.startsWith(shop + '|') && !keep.includes(k.slice(shop.length + 1))) delete all[k]; fs.writeFileSync(SFILE, JSON.stringify(all)); } catch { /* none */ }
 }
 
 // ---------- Courier payments: one row per parcel (tracking number) ----------
