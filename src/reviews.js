@@ -166,7 +166,7 @@ export async function syncPopup() {
   const shopInfo = (await gql('{ shop { id currencyFormats { moneyFormat } } }')).shop;
   const up = upsellCfg(current().settings.upsell);
   cfg.popup = Boolean(set.popup);
-  cfg.money = String(shopInfo.currencyFormats?.moneyFormat || '{{amount}}').replace(/<[^>]*>/g, '');
+  cfg.money = String(shopInfo.currencyFormats?.moneyFormat || '{{amount}}').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/<[^>]*>/g, '').trim() || '{{amount}}';
   if (up) cfg.up = up;
   const value = { enabled: Boolean(set.popup) || Boolean(up), ...cfg, cfg, items };
   const shopId = shopInfo.id;

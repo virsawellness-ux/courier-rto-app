@@ -76,9 +76,12 @@
 .sru-r{display:flex;align-items:center;gap:12px;padding:10px 12px;border-top:1px solid rgba(0,0,0,.08);cursor:pointer}
 .sru-r:first-child{border-top:0}
 .sru-r.off{opacity:.5}
-.sru-c{appearance:none;-webkit-appearance:none;flex:none;width:20px;height:20px;margin:0;border:1.5px solid rgba(0,0,0,.35);border-radius:6px;background:#fff;display:grid;place-items:center;cursor:pointer}
-.sru-c:checked{background:var(--sru);border-color:var(--sru)}
-.sru-c:checked:after{content:"";width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.sru .sru-c{appearance:none!important;-webkit-appearance:none!important;flex:none!important;width:20px!important;height:20px!important;min-width:20px!important;max-width:20px!important;min-height:20px!important;margin:0!important;padding:0!important;position:relative!important;opacity:1!important;clip:auto!important;overflow:visible!important;border:1.5px solid rgba(0,0,0,.35)!important;border-radius:6px!important;background:#fff!important;box-shadow:none!important;display:block!important;cursor:pointer;outline-offset:2px}
+.sru .sru-c:checked{background:var(--sru)!important;border-color:var(--sru)!important}
+.sru .sru-c:before{display:none!important}
+.sru .sru-c:disabled{background:#9aa0a6!important;border-color:#9aa0a6!important;cursor:default}
+.sru .sru-c:after{content:""!important;display:none;position:absolute!important;left:6px!important;top:2px!important;width:5px!important;height:10px!important;border:solid #fff!important;border-width:0 2px 2px 0!important;background:none!important;transform:rotate(45deg)!important;margin:0!important}
+.sru .sru-c:checked:after{display:block!important}
 .sru-c:disabled{opacity:.55;cursor:default}
 .sru-i{flex:none;width:52px;height:52px;border-radius:8px;object-fit:cover;background:#f3f3f3}
 .sru-t{flex:1;min-width:0}
@@ -101,6 +104,32 @@
 .sru-cart .sru-i{width:44px;height:44px}
 .sru-cart .sru-n{font-size:13px}
 .sru-err{color:#c0392b;font-size:12px;width:100%}
+.sru-fbt .sru-card{display:flex;align-items:center;gap:14px;padding:12px 14px;margin:0 0 12px;border:1px solid rgba(0,0,0,.16);border-radius:8px;background:#fff}
+.sru-fbt .sru-card.off{opacity:.55}
+.sru-fbt .sru-i{width:64px;height:64px;object-fit:contain;background:transparent}
+.sru-fbt .sru-n{white-space:normal;font-size:14px;margin:0 0 4px}
+.sru-vm{position:relative;display:inline-flex;align-items:center;gap:4px;font-size:13px;color:#8a8f98;margin:0 0 4px;cursor:pointer}
+.sru-vm select{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;opacity:0!important;cursor:pointer;margin:0!important;padding:0!important;border:0!important}
+.sru-fbt .sru-p{display:block;font-size:13.5px}
+.sru-fbt .sru-p b{font-weight:500}
+.sru-fbt .sru-p b.sru-sale{color:#e8443a}
+.sru-fbt .sru-p s{color:#8a8f98;opacity:1;margin-left:5px}
+.sru-q{flex:none;display:flex;align-items:center;border:1px solid rgba(0,0,0,.18);border-radius:4px;height:32px}
+.sru-q button{width:30px;height:30px;border:0!important;background:none!important;color:inherit;font-size:16px;line-height:1;padding:0!important;cursor:pointer;min-width:0!important;box-shadow:none!important}
+.sru-q button[data-d="-1"]{color:#9aa0a6}
+.sru-q span{min-width:24px;text-align:center;font-size:13px}
+.sru-fbt .sru-f{border:0;background:none;padding:4px 0 0}
+.sru-fbt .sru-f .sru-b{flex:1 1 100%}
+.sru-fbt,.sru-cart{min-width:0;max-width:100%}
+.sru-p{white-space:normal}
+.sru-cart .sru-n{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;margin-bottom:2px}
+.sru-cart .sru-p{font-size:12.5px}
+.sru-cart .sru-p b{font-weight:600}
+.sru-cart .sru-p b.sru-sale{color:#e8443a}
+.sru-cart .sru-p s{color:#8a8f98;opacity:1;margin-left:5px;font-weight:400}
+.sru-cart .sru-vm{font-size:12px;margin:0 0 2px}
+.sru-cart .sru-r{gap:10px}
+@media (max-width:480px){.sru-fbt .sru-card{gap:10px;padding:10px}.sru-fbt .sru-i{width:52px;height:52px}.sru-q button{width:26px}}
 </style>
 <script>
 (function () {
@@ -110,7 +139,8 @@
   var cfg = {}; try { cfg = JSON.parse(box.getAttribute('data-cfg') || '{}') || {}; } catch (e) {}
   var up = cfg.up; if (!up) return;
   var root = (window.Shopify && Shopify.routes && Shopify.routes.root) || '/';
-  var fmt = cfg.money || '{{amount}}';
+  // The store's money format can hold HTML like <span class=money>: keep only the text
+  var fmt = String(cfg.money || '{{amount}}').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/<[^>]*>/g, '') || '{{amount}}';
   function money(c) {
     var n = (Number(c) || 0) / 100;
     function f(d, t, s) { var p = n.toFixed(d).split('.'); return p[0].replace(/\B(?=(\d{3})+(?!\d))/g, t) + (p[1] ? s + p[1] : ''); }
@@ -132,14 +162,17 @@
     });
   }
   // Products to suggest: picked by the merchant, or Shopify's own suggestions
-  function pick(part, ids, skip) {
+  function pick(part, ids, skip, skipNames) {
     var want = part.max + skip.length;
     var p = part.mode === 'pick' && part.picks.length
       ? Promise.all(part.picks.map(product))
       : ids.reduce(function (pr, id) { return pr.then(function (acc) { return acc.length >= want ? acc : recs(id, Math.min(10, want)).then(function (l) { return acc.concat(l); }); }); }, Promise.resolve([]));
     return p.then(function (list) {
-      var seen = {}; skip.forEach(function (id) { seen[id] = 1; });
-      return list.filter(function (x) { if (!avail(x) || seen[x.id]) return false; seen[x.id] = 1; return true; }).slice(0, part.max);
+      // Skip what is already shown or in the cart, also copies of a product with the same name
+      var seen = {}, names = {}; skip.forEach(function (id) { seen[id] = 1; });
+      function nm(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+      (skipNames || []).forEach(function (t) { names[nm(t)] = 1; });
+      return list.filter(function (x) { if (!avail(x) || seen[x.id] || names[nm(x.title)]) return false; seen[x.id] = 1; names[nm(x.title)] = 1; return true; }).slice(0, part.max);
     });
   }
   function firstVariant(p) { return (p.variants || []).filter(function (v) { return v.available; })[0] || p.variants[0]; }
@@ -147,6 +180,14 @@
     var vs = (p.variants || []).filter(function (v) { return v.available; });
     if (vs.length < 2) return '';
     return '<select class="sru-v ' + (cls || '') + '" aria-label="Option">' + vs.map(function (v) { return '<option value="' + v.id + '">' + esc(v.title) + ' - ' + esc(money(v.price)) + '</option>'; }).join('') + '</select>';
+  }
+  function priceRed(v) { return v.compare_at_price > v.price ? '<b class="sru-sale">' + money(v.price) + '</b><s>' + money(v.compare_at_price) + '</s>' : '<b>' + money(v.price) + '</b>'; }
+  // Size picker as small grey text with an arrow (a real select laid over it)
+  function vMini(p, v) {
+    var vs = (p.variants || []).filter(function (x) { return x.available; });
+    if (vs.length < 2) return '';
+    return '<span class="sru-vm"><span class="sru-vl">' + esc(v.title) + '</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m3 4.5 3 3 3-3"/></svg><select aria-label="Option">' +
+      vs.map(function (x) { return '<option value="' + x.id + '"' + (x.id === v.id ? ' selected' : '') + '>' + esc(x.title) + '</option>'; }).join('') + '</select></span>';
   }
   function priceHtml(v) { return money(v.price) + (v.compare_at_price > v.price ? '<s>' + money(v.compare_at_price) + '</s>' : ''); }
   // Add to cart, then let the theme show the new cart (Dawn-style drawers), else go to the cart page
@@ -191,51 +232,56 @@
     var form = forms[0]; if (!form) return;
     product(decodeURIComponent(m[1])).then(function (main) {
       if (!main) return;
-      return pick(up.fbt, [main.id], [main.id]).then(function (list) {
+      return pick(up.fbt, [main.id], [main.id], [main.title]).then(function (list) {
         if (!list.length) return;
         var all = [main].concat(list);
         var wrap = document.createElement('div');
         wrap.className = 'sru sru-fbt'; wrap.style.setProperty('--sru', up.color);
-        wrap.innerHTML = '<p class="sru-h">' + esc(up.fbt.title) + '</p><div class="sru-l">' + all.map(function (p, i) {
-          var v = firstVariant(p);
-          return '<label class="sru-r" data-i="' + i + '"><input type="checkbox" class="sru-c" checked' + (i === 0 ? ' disabled' : '') + '><img class="sru-i" loading="lazy" alt="" src="' + esc(img(p.featured_image || (p.images || [])[0], 120)) + '"><span class="sru-t">' +
-            (i === 0 ? '<span class="sru-n"><span class="sru-tag">This item</span>' + esc(p.title) + '</span>' : '<a class="sru-n" href="' + esc(p.url || root + 'products/' + p.handle) + '">' + esc(p.title) + '</a>') +
-            '<span class="sru-p">' + priceHtml(v) + '</span>' + (i === 0 ? '' : vSelect(p)) + '</span></label>';
-        }).join('') + '<div class="sru-f"><div class="sru-tot"></div><button type="button" class="sru-b"></button></div></div>';
+        wrap.innerHTML = '<p class="sru-h">' + esc(up.fbt.title) + '</p>' + all.map(function (p, i) {
+          var v = i === 0 ? mainVariant() : firstVariant(p);
+          return '<div class="sru-card" data-i="' + i + '"><input type="checkbox" class="sru-c" checked' + (i === 0 ? ' disabled' : '') + ' aria-label="Select">' +
+            '<img class="sru-i" loading="lazy" alt="" src="' + esc(img(p.featured_image || (p.images || [])[0], 140)) + '"><div class="sru-t">' +
+            (i === 0 ? '<span class="sru-n">' + esc(p.title) + '</span>' : '<a class="sru-n" href="' + esc(p.url || root + 'products/' + p.handle) + '">' + esc(p.title) + '</a>') +
+            vMini(p, v) + '<span class="sru-p"></span></div>' +
+            '<div class="sru-q"><button type="button" data-d="-1" aria-label="Less">&minus;</button><span>1</span><button type="button" data-d="1" aria-label="More">+</button></div></div>';
+        }).join('') + '<div class="sru-f"><div class="sru-tot"></div><button type="button" class="sru-b"></button></div>';
         var anchor = form.closest('product-form,.product-form,.product-block,.product__block,.product-single__form') || form;
         anchor.parentNode.insertBefore(wrap, anchor.nextSibling);
-        var rows = [].slice.call(wrap.querySelectorAll('.sru-r'));
+        var rows = [].slice.call(wrap.querySelectorAll('.sru-card'));
         function mainVariant() {
           var inp = form.querySelector('[name="id"]'), id = inp && Number(inp.value);
           return (main.variants || []).filter(function (v) { return v.id === id; })[0] || firstVariant(main);
         }
         function chosen() {
           return rows.map(function (r, i) {
-            var p = all[i], v;
-            if (i === 0) v = mainVariant();
-            else { var s = r.querySelector('select'); v = s ? p.variants.filter(function (x) { return String(x.id) === s.value; })[0] : firstVariant(p); }
-            r.querySelector('.sru-p').innerHTML = priceHtml(v);
+            var p = all[i], s = r.querySelector('select'), v = s ? p.variants.filter(function (x) { return String(x.id) === s.value; })[0] : (i === 0 ? mainVariant() : firstVariant(p));
+            v = v || firstVariant(p);
+            var lab = r.querySelector('.sru-vl'); if (lab && s) lab.textContent = v.title;
+            r.querySelector('.sru-p').innerHTML = priceRed(v);
             var on = r.querySelector('input').checked; r.classList.toggle('off', !on);
-            return on ? v : null;
+            return on ? { v: v, q: Number(r.querySelector('.sru-q span').textContent) || 1 } : null;
           }).filter(Boolean);
         }
         function total() {
-          var vs = chosen(), t = 0, c = 0;
-          vs.forEach(function (v) { t += v.price; c += Math.max(v.compare_at_price || 0, v.price); });
+          var vs = chosen(), t = 0, c = 0, n = 0;
+          vs.forEach(function (x) { t += x.v.price * x.q; c += Math.max(x.v.compare_at_price || 0, x.v.price) * x.q; n += x.q; });
           wrap.querySelector('.sru-tot').innerHTML = 'Total: <b>' + money(t) + '</b>' + (c > t ? '<s>' + money(c) + '</s><em>You save ' + money(c - t) + '</em>' : '');
-          var b = wrap.querySelector('.sru-b');
-          b.textContent = vs.length > 1 ? up.btn + ' (' + vs.length + ')' : 'Add to cart';
+          wrap.querySelector('.sru-b').textContent = vs.length > 1 ? up.btn + ' (' + n + ')' : 'Add to cart';
           return vs;
         }
         wrap.addEventListener('change', total);
-        wrap.addEventListener('click', function (e) { if (e.target.closest('select,a')) e.stopPropagation(); });
-        form.addEventListener('change', function () { setTimeout(total, 50); });
+        wrap.addEventListener('click', function (e) {
+          var d = e.target.closest('[data-d]'); if (!d) return;
+          var sp = d.parentNode.querySelector('span'); sp.textContent = Math.max(1, Math.min(99, (Number(sp.textContent) || 1) + Number(d.getAttribute('data-d')))); total();
+        });
+        // When the customer picks another size on the page, follow it
+        form.addEventListener('change', function () { setTimeout(function () { var s = rows[0].querySelector('select'), v = mainVariant(); if (s && v) s.value = String(v.id); total(); }, 50); });
         total();
         wrap.querySelector('.sru-b').onclick = function () {
           var b = this, vs = total(), old = b.textContent, er = wrap.querySelector('.sru-err');
           if (er) er.remove();
           busy(b, true, 'Adding...');
-          addItems(vs.map(function (v) { return { id: v.id, quantity: 1 }; })).then(function () { busy(b, false, old); }, function (err) {
+          addItems(vs.map(function (x) { return { id: x.v.id, quantity: x.q }; })).then(function () { busy(b, false, old); }, function (err) {
             busy(b, false, old); var x = document.createElement('div'); x.className = 'sru-err'; x.textContent = err.message; wrap.querySelector('.sru-f').appendChild(x);
           });
         };
@@ -254,7 +300,7 @@
     if (cache.key === key && cache.list) return Promise.resolve(cache.list);
     if (cache.key === key && cache.busy) return cache.busy;
     cache.key = key; cache.list = null;
-    cache.busy = pick(up.cart, ids.slice(0, 3), ids).then(function (l) { if (cache.key === key) cache.list = l; return l; });
+    cache.busy = pick(up.cart, ids.slice(0, 3), ids, (cart.items || []).map(function (it) { return it.product_title; })).then(function (l) { if (cache.key === key) cache.list = l; return l; });
     return cache.busy;
   }
   function cartBlock(list) {
@@ -262,11 +308,11 @@
     w.className = 'sru sru-cart'; w.style.setProperty('--sru', up.color);
     w.innerHTML = '<p class="sru-h">' + esc(up.cart.title) + '</p><div class="sru-l">' + list.map(function (p, i) {
       var v = firstVariant(p);
-      return '<div class="sru-r" data-i="' + i + '"><img class="sru-i" loading="lazy" alt="" src="' + esc(img(p.featured_image || (p.images || [])[0], 100)) + '"><span class="sru-t"><a class="sru-n" href="' + esc(p.url || root + 'products/' + p.handle) + '">' + esc(p.title) + '</a><span class="sru-p">' + priceHtml(v) + '</span>' + vSelect(p) + '</span><button type="button" class="sru-a">+ Add</button></div>';
+      return '<div class="sru-r" data-i="' + i + '"><img class="sru-i" loading="lazy" alt="" src="' + esc(img(p.featured_image || (p.images || [])[0], 100)) + '"><span class="sru-t"><a class="sru-n" href="' + esc(p.url || root + 'products/' + p.handle) + '">' + esc(p.title) + '</a>' + vMini(p, v) + '<span class="sru-p">' + priceRed(v) + '</span></span><button type="button" class="sru-a">+ Add</button></div>';
     }).join('') + '</div>';
     w.addEventListener('change', function (e) {
       var r = e.target.closest('.sru-r'); if (!r) return; var p = list[r.getAttribute('data-i')];
-      var v = p.variants.filter(function (x) { return String(x.id) === e.target.value; })[0]; if (v) r.querySelector('.sru-p').innerHTML = priceHtml(v);
+      var v = p.variants.filter(function (x) { return String(x.id) === e.target.value; })[0]; if (v) { r.querySelector('.sru-p').innerHTML = priceRed(v); var l = r.querySelector('.sru-vl'); if (l) l.textContent = v.title; }
     });
     w.addEventListener('click', function (e) {
       var b = e.target.closest('.sru-a'); if (!b) return;
