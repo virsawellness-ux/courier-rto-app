@@ -23,6 +23,7 @@
   try { if (sessionStorage.getItem('srp-closed')) return; } catch (e) {}
   function read(k) { try { return JSON.parse(box.getAttribute(k) || 'null'); } catch (e) { return null; } }
   var cfg = read('data-cfg') || {};
+  if (cfg.popup === false) return;
   var items = read('data-items') || [];
   var min = Number(cfg.min) || 1;
   function cut(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
@@ -65,5 +66,246 @@
     try { sessionStorage.setItem('srp-closed', '1'); } catch (e2) {}
   };
   timer = setTimeout(show, first);
+})();
+</script>
+<style>
+.sru{--sru:#1a1a1a;font-family:inherit;color:inherit;margin:18px 0;clear:both}
+.sru *{box-sizing:border-box}
+.sru-h{font-size:15px;font-weight:700;margin:0 0 10px;letter-spacing:.2px}
+.sru-l{border:1px solid rgba(0,0,0,.12);border-radius:12px;overflow:hidden;background:#fff}
+.sru-r{display:flex;align-items:center;gap:12px;padding:10px 12px;border-top:1px solid rgba(0,0,0,.08);cursor:pointer}
+.sru-r:first-child{border-top:0}
+.sru-r.off{opacity:.5}
+.sru-c{appearance:none;-webkit-appearance:none;flex:none;width:20px;height:20px;margin:0;border:1.5px solid rgba(0,0,0,.35);border-radius:6px;background:#fff;display:grid;place-items:center;cursor:pointer}
+.sru-c:checked{background:var(--sru);border-color:var(--sru)}
+.sru-c:checked:after{content:"";width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.sru-c:disabled{opacity:.55;cursor:default}
+.sru-i{flex:none;width:52px;height:52px;border-radius:8px;object-fit:cover;background:#f3f3f3}
+.sru-t{flex:1;min-width:0}
+.sru-n{display:block;font-size:13.5px;line-height:1.3;margin:0 0 3px;color:inherit;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sru-tag{display:inline-block;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;background:rgba(0,0,0,.06);border-radius:4px;padding:1px 6px;margin-right:6px;vertical-align:1px}
+.sru-p{font-size:13px;font-weight:700}
+.sru-p s{font-weight:400;opacity:.5;margin-left:6px}
+.sru-v{display:block;max-width:100%;margin-top:4px;font:inherit;font-size:12px;padding:3px 6px;border:1px solid rgba(0,0,0,.18);border-radius:6px;background:#fff;color:inherit}
+.sru-f{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border-top:1px solid rgba(0,0,0,.08);background:rgba(0,0,0,.025);flex-wrap:wrap}
+.sru-tot{font-size:13px}
+.sru-tot b{font-size:15px}
+.sru-tot s{opacity:.5;margin-left:6px}
+.sru-tot em{display:block;font-style:normal;font-size:12px;color:#1f8a4c;font-weight:600}
+.sru-b{flex:1 1 180px;border:0;border-radius:999px;background:var(--sru);color:#fff;font:inherit;font-size:14px;font-weight:700;padding:12px 18px;cursor:pointer}
+.sru-b:disabled,.sru-a:disabled{opacity:.6;cursor:default}
+.sru-a{flex:none;border:0;border-radius:999px;background:var(--sru);color:#fff;font:inherit;font-size:12px;font-weight:700;padding:7px 13px;cursor:pointer;white-space:nowrap}
+.sru-cart{margin:12px 0;padding:0 2px}
+.sru-cart .sru-h{font-size:14px;margin-bottom:8px}
+.sru-cart .sru-r{cursor:default;padding:8px 10px}
+.sru-cart .sru-i{width:44px;height:44px}
+.sru-cart .sru-n{font-size:13px}
+.sru-err{color:#c0392b;font-size:12px;width:100%}
+</style>
+<script>
+(function () {
+  var box = document.getElementById('sr-pop');
+  if (!box || window.__sru) return;
+  window.__sru = 1;
+  var cfg = {}; try { cfg = JSON.parse(box.getAttribute('data-cfg') || '{}') || {}; } catch (e) {}
+  var up = cfg.up; if (!up) return;
+  var root = (window.Shopify && Shopify.routes && Shopify.routes.root) || '/';
+  var fmt = cfg.money || '{{amount}}';
+  function money(c) {
+    var n = (Number(c) || 0) / 100;
+    function f(d, t, s) { var p = n.toFixed(d).split('.'); return p[0].replace(/\B(?=(\d{3})+(?!\d))/g, t) + (p[1] ? s + p[1] : ''); }
+    return fmt.replace(/\{\{\s*(\w+)\s*\}\}/, function (_, k) {
+      return k === 'amount_no_decimals' ? f(0, ',', '.') : k === 'amount_with_comma_separator' ? f(2, '.', ',') : k === 'amount_no_decimals_with_comma_separator' ? f(0, '.', ',') : k === 'amount_with_apostrophe_separator' ? f(2, "'", '.') : f(2, ',', '.');
+    });
+  }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  function img(u, w) { if (!u) return ''; u = String(u); if (u.indexOf('//') === 0) u = 'https:' + u; return u + (u.indexOf('?') > -1 ? '&' : '?') + 'width=' + w; }
+  function getJSON(u) { return fetch(u, { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }
+  function product(h) { return getJSON(root + 'products/' + encodeURIComponent(h) + '.js').catch(function () { return null; }); }
+  function avail(p) { return p && p.available !== false && (p.variants || []).some(function (v) { return v.available; }); }
+  function recs(id, n) {
+    var u = root + 'recommendations/products.json?product_id=' + id + '&limit=' + n + '&intent=';
+    return getJSON(u + 'complementary').catch(function () { return {}; }).then(function (a) {
+      var list = (a && a.products) || [];
+      if (list.length >= n) return list;
+      return getJSON(u + 'related').catch(function () { return {}; }).then(function (b) { return list.concat((b && b.products) || []); });
+    });
+  }
+  // Products to suggest: picked by the merchant, or Shopify's own suggestions
+  function pick(part, ids, skip) {
+    var want = part.max + skip.length;
+    var p = part.mode === 'pick' && part.picks.length
+      ? Promise.all(part.picks.map(product))
+      : ids.reduce(function (pr, id) { return pr.then(function (acc) { return acc.length >= want ? acc : recs(id, Math.min(10, want)).then(function (l) { return acc.concat(l); }); }); }, Promise.resolve([]));
+    return p.then(function (list) {
+      var seen = {}; skip.forEach(function (id) { seen[id] = 1; });
+      return list.filter(function (x) { if (!avail(x) || seen[x.id]) return false; seen[x.id] = 1; return true; }).slice(0, part.max);
+    });
+  }
+  function firstVariant(p) { return (p.variants || []).filter(function (v) { return v.available; })[0] || p.variants[0]; }
+  function vSelect(p, cls) {
+    var vs = (p.variants || []).filter(function (v) { return v.available; });
+    if (vs.length < 2) return '';
+    return '<select class="sru-v ' + (cls || '') + '" aria-label="Option">' + vs.map(function (v) { return '<option value="' + v.id + '">' + esc(v.title) + ' - ' + esc(money(v.price)) + '</option>'; }).join('') + '</select>';
+  }
+  function priceHtml(v) { return money(v.price) + (v.compare_at_price > v.price ? '<s>' + money(v.compare_at_price) + '</s>' : ''); }
+  // Add to cart, then let the theme show the new cart (Dawn-style drawers), else go to the cart page
+  function drawerEl() { return document.querySelector('cart-drawer'); }
+  function addItems(items, stay) {
+    var d = drawerEl(), body = { items: items };
+    var secs = d && d.getSectionsToRender ? d.getSectionsToRender().map(function (s) { return s.id; }) : [];
+    if (secs.length) { body.sections = secs; body.sections_url = location.pathname; }
+    return fetch(root + 'cart/add.js', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.description || j.message || 'Could not add'); return j; }); })
+      .then(function (j) {
+        ['cart:refresh', 'cart:updated', 'cart:change'].forEach(function (n) { try { document.dispatchEvent(new CustomEvent(n, { bubbles: true, detail: j })); document.documentElement.dispatchEvent(new CustomEvent(n, { bubbles: true, detail: j })); } catch (e) {} });
+        if (stay && /\/cart\/?$/.test(location.pathname)) { location.reload(); return; }
+        if (d && d.renderContents && j.sections) {
+          try { if (d.classList.contains('is-empty')) d.classList.remove('is-empty'); d.renderContents(j); return; } catch (e) {}
+        }
+        if (stay) return refreshDrawer();
+        location.href = root + 'cart';
+      });
+  }
+  // Themes without Dawn's drawer: reload the drawer's HTML from the page, or reload the cart page
+  function refreshDrawer() {
+    if (/\/cart\/?$/.test(location.pathname)) { location.reload(); return; }
+    var el = findDrawer(); if (!el) { location.reload(); return; }
+    return fetch(location.href, { credentials: 'same-origin' }).then(function (r) { return r.text(); }).then(function (h) {
+      var doc = new DOMParser().parseFromString(h, 'text/html'), sel = el.id ? '#' + el.id : null, fresh = sel && doc.querySelector(sel);
+      if (fresh) el.innerHTML = fresh.innerHTML; else location.reload();
+      document.querySelectorAll('.cart-count-bubble,[data-cart-count],.cart-count,.js-cart-count').forEach(function (b) {
+        var nb = b.id ? doc.getElementById(b.id) : null; if (nb) b.innerHTML = nb.innerHTML;
+      });
+    });
+  }
+  function busy(btn, on, txt) { btn.disabled = on; if (txt) btn.textContent = txt; }
+
+  // ---------- Frequently bought together (product page) ----------
+  function fbt() {
+    if (!up.fbt || !up.fbt.on) return;
+    var m = location.pathname.match(/\/products\/([^\/?#]+)/); if (!m) return;
+    var forms = [].slice.call(document.querySelectorAll('form[action*="/cart/add"]')).filter(function (f) {
+      return !f.closest('cart-drawer,#CartDrawer,.cart-drawer,[id*="QuickAdd"],[id*="quick-add"],.quick-add-modal,product-recommendations,.product-recommendations,footer,.footer');
+    });
+    var form = forms[0]; if (!form) return;
+    product(decodeURIComponent(m[1])).then(function (main) {
+      if (!main) return;
+      return pick(up.fbt, [main.id], [main.id]).then(function (list) {
+        if (!list.length) return;
+        var all = [main].concat(list);
+        var wrap = document.createElement('div');
+        wrap.className = 'sru sru-fbt'; wrap.style.setProperty('--sru', up.color);
+        wrap.innerHTML = '<p class="sru-h">' + esc(up.fbt.title) + '</p><div class="sru-l">' + all.map(function (p, i) {
+          var v = firstVariant(p);
+          return '<label class="sru-r" data-i="' + i + '"><input type="checkbox" class="sru-c" checked' + (i === 0 ? ' disabled' : '') + '><img class="sru-i" loading="lazy" alt="" src="' + esc(img(p.featured_image || (p.images || [])[0], 120)) + '"><span class="sru-t">' +
+            (i === 0 ? '<span class="sru-n"><span class="sru-tag">This item</span>' + esc(p.title) + '</span>' : '<a class="sru-n" href="' + esc(p.url || root + 'products/' + p.handle) + '">' + esc(p.title) + '</a>') +
+            '<span class="sru-p">' + priceHtml(v) + '</span>' + (i === 0 ? '' : vSelect(p)) + '</span></label>';
+        }).join('') + '<div class="sru-f"><div class="sru-tot"></div><button type="button" class="sru-b"></button></div></div>';
+        var anchor = form.closest('product-form,.product-form,.product-block,.product__block,.product-single__form') || form;
+        anchor.parentNode.insertBefore(wrap, anchor.nextSibling);
+        var rows = [].slice.call(wrap.querySelectorAll('.sru-r'));
+        function mainVariant() {
+          var inp = form.querySelector('[name="id"]'), id = inp && Number(inp.value);
+          return (main.variants || []).filter(function (v) { return v.id === id; })[0] || firstVariant(main);
+        }
+        function chosen() {
+          return rows.map(function (r, i) {
+            var p = all[i], v;
+            if (i === 0) v = mainVariant();
+            else { var s = r.querySelector('select'); v = s ? p.variants.filter(function (x) { return String(x.id) === s.value; })[0] : firstVariant(p); }
+            r.querySelector('.sru-p').innerHTML = priceHtml(v);
+            var on = r.querySelector('input').checked; r.classList.toggle('off', !on);
+            return on ? v : null;
+          }).filter(Boolean);
+        }
+        function total() {
+          var vs = chosen(), t = 0, c = 0;
+          vs.forEach(function (v) { t += v.price; c += Math.max(v.compare_at_price || 0, v.price); });
+          wrap.querySelector('.sru-tot').innerHTML = 'Total: <b>' + money(t) + '</b>' + (c > t ? '<s>' + money(c) + '</s><em>You save ' + money(c - t) + '</em>' : '');
+          var b = wrap.querySelector('.sru-b');
+          b.textContent = vs.length > 1 ? up.btn + ' (' + vs.length + ')' : 'Add to cart';
+          return vs;
+        }
+        wrap.addEventListener('change', total);
+        wrap.addEventListener('click', function (e) { if (e.target.closest('select,a')) e.stopPropagation(); });
+        form.addEventListener('change', function () { setTimeout(total, 50); });
+        total();
+        wrap.querySelector('.sru-b').onclick = function () {
+          var b = this, vs = total(), old = b.textContent, er = wrap.querySelector('.sru-err');
+          if (er) er.remove();
+          busy(b, true, 'Adding...');
+          addItems(vs.map(function (v) { return { id: v.id, quantity: 1 }; })).then(function () { busy(b, false, old); }, function (err) {
+            busy(b, false, old); var x = document.createElement('div'); x.className = 'sru-err'; x.textContent = err.message; wrap.querySelector('.sru-f').appendChild(x);
+          });
+        };
+      });
+    });
+  }
+
+  // ---------- Cart upsell (cart drawer and cart page) ----------
+  var DRAWERS = 'cart-drawer,#CartDrawer,#cart-drawer,#Cart-Drawer,.cart-drawer,.drawer--cart,#sidebar-cart,#SideCart,.side-cart,#mini-cart,.mini-cart,[data-cart-drawer]';
+  function findDrawer() { return document.querySelector(DRAWERS); }
+  var cache = { key: '', list: null, busy: null };
+  function cartList(cart) {
+    var ids = [], seen = {};
+    (cart.items || []).forEach(function (it) { if (!seen[it.product_id]) { seen[it.product_id] = 1; ids.push(it.product_id); } });
+    var key = ids.join(',');
+    if (cache.key === key && cache.list) return Promise.resolve(cache.list);
+    if (cache.key === key && cache.busy) return cache.busy;
+    cache.key = key; cache.list = null;
+    cache.busy = pick(up.cart, ids.slice(0, 3), ids).then(function (l) { if (cache.key === key) cache.list = l; return l; });
+    return cache.busy;
+  }
+  function cartBlock(list) {
+    var w = document.createElement('div');
+    w.className = 'sru sru-cart'; w.style.setProperty('--sru', up.color);
+    w.innerHTML = '<p class="sru-h">' + esc(up.cart.title) + '</p><div class="sru-l">' + list.map(function (p, i) {
+      var v = firstVariant(p);
+      return '<div class="sru-r" data-i="' + i + '"><img class="sru-i" loading="lazy" alt="" src="' + esc(img(p.featured_image || (p.images || [])[0], 100)) + '"><span class="sru-t"><a class="sru-n" href="' + esc(p.url || root + 'products/' + p.handle) + '">' + esc(p.title) + '</a><span class="sru-p">' + priceHtml(v) + '</span>' + vSelect(p) + '</span><button type="button" class="sru-a">+ Add</button></div>';
+    }).join('') + '</div>';
+    w.addEventListener('change', function (e) {
+      var r = e.target.closest('.sru-r'); if (!r) return; var p = list[r.getAttribute('data-i')];
+      var v = p.variants.filter(function (x) { return String(x.id) === e.target.value; })[0]; if (v) r.querySelector('.sru-p').innerHTML = priceHtml(v);
+    });
+    w.addEventListener('click', function (e) {
+      var b = e.target.closest('.sru-a'); if (!b) return;
+      var r = b.closest('.sru-r'), p = list[r.getAttribute('data-i')], s = r.querySelector('select');
+      busy(b, true, 'Adding...');
+      addItems([{ id: Number(s ? s.value : firstVariant(p).id), quantity: 1 }], true).then(function () { busy(b, false, '+ Add'); }, function (err) { busy(b, false, '+ Add'); alert(err.message); });
+    });
+    return w;
+  }
+  function placeIn(host) {
+    if (!host || host.querySelector('.sru-cart')) return;
+    var foot = host.querySelector('.drawer__footer,.cart-drawer__footer,.mini-cart__footer,.cart__footer,[class*="drawer__footer"],[class*="cart-footer"],[class*="cart__footer"]');
+    getJSON(root + 'cart.js').then(function (cart) {
+      if (!cart.item_count) return;
+      return cartList(cart).then(function (list) {
+        if (!list.length || host.querySelector('.sru-cart')) return;
+        var b = cartBlock(list);
+        // Inside the part that scrolls (after the cart items), else just above the checkout area
+        var scroll = host.querySelector('cart-drawer-items,.cart-drawer__items,.drawer__scrollable,.drawer__contents');
+        if (scroll && !/\/cart\/?$/.test(location.pathname)) scroll.appendChild(b);
+        else if (foot && foot.parentNode && host.contains(foot)) foot.parentNode.insertBefore(b, foot);
+        else (host.querySelector('.drawer__inner,.cart-drawer__inner') || host).appendChild(b);
+      });
+    }).catch(function () {});
+  }
+  function cart() {
+    if (!up.cart || !up.cart.on) return;
+    var t;
+    function check() {
+      var d = findDrawer(); if (d) placeIn(d);
+      if (/\/cart\/?$/.test(location.pathname)) placeIn(document.querySelector('#main-cart-footer') ? document.querySelector('#MainContent,main') : document.querySelector('form[action$="/cart"]') ? document.querySelector('form[action$="/cart"]').parentNode : null);
+    }
+    // Themes redraw the cart after every change: put the block back each time
+    new MutationObserver(function (ms) {
+      for (var i = 0; i < ms.length; i++) { var n = ms[i].target; if (!(n.closest && n.closest('#sr-pop,.sru'))) { clearTimeout(t); t = setTimeout(check, 250); return; } }
+    }).observe(document.body, { childList: true, subtree: true });
+    check();
+  }
+  function start() { try { fbt(); } catch (e) {} try { cart(); } catch (e) {} }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 </script>

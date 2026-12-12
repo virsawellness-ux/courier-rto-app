@@ -12,7 +12,7 @@ import { duplicateOrders, explainError } from './duplicates.js';
 import { deleteSnapshots, initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
 import { adsReport, checkAccounts, cleanAccounts, clearAdsCache, refreshPreset } from './ads.js';
 import { refreshPayments, importPayments, paymentsList, postexRaw, mnpRaw } from './payments.js';
-import { productInfo, syncProduct, syncPopup, schedulePopup, POPUP_CODE_HASH, allProducts, uploadPhoto, photosFromUrls, resolvePhotos, deletePhotos, orderHasProduct, NS as REVIEWS_NS } from './reviews.js';
+import { productInfo, syncProduct, syncPopup, schedulePopup, upsellCfg, POPUP_CODE_HASH, allProducts, uploadPhoto, photosFromUrls, resolvePhotos, deletePhotos, orderHasProduct, NS as REVIEWS_NS } from './reviews.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -168,7 +168,7 @@ async function requireShop(req, res, next) {
 const page = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
 const privacy = fs.readFileSync(path.join(__dirname, 'public', 'privacy.html'), 'utf8');
 
-const PAGES = { '/': 'home', '/delivered': 'delivered', '/returned': 'returned', '/reviews': 'reviews', '/ads': 'ads', '/payments': 'payments', '/settings': 'settings' };
+const PAGES = { '/': 'home', '/delivered': 'delivered', '/returned': 'returned', '/reviews': 'reviews', '/ads': 'ads', '/payments': 'payments', '/upsell': 'upsell', '/settings': 'settings' };
 app.get(Object.keys(PAGES), (req, res) => {
   const shop = isShop(req.query.shop) ? req.query.shop : '';
   res.setHeader('Content-Security-Policy', `frame-ancestors ${shop ? 'https://' + shop : 'https://*.myshopify.com'} https://admin.shopify.com;`);
@@ -512,6 +512,46 @@ app.post('/api/reviews-settings', requireShop, async (req, res) => {
     catch (e) { return res.status(400).json({ error: `Popup not updated: ${e.message}` }); }
   }
   res.json({ ok: true });
+});
+
+// ---------- Upsell: "Frequently bought together" + cart upsell ----------
+const cleanPicks = (a) => (Array.isArray(a) ? a : []).slice(0, 12).map((p) => ({
+  id: String(p.id || '').slice(0, 80), handle: String(p.handle || '').slice(0, 200),
+  title: String(p.title || '').slice(0, 200), image: String(p.image || '').slice(0, 500),
+})).filter((p) => /^[\w-]+$/.test(p.handle));
+
+app.get('/api/upsell', requireShop, async (req, res) => {
+  const u = req.ctx.settings.upsell || {};
+  // After an app update: send the new store code once
+  if (upsellCfg(u) && req.ctx.popupCode !== POPUP_CODE_HASH) { req.ctx.popupCode = POPUP_CODE_HASH; schedulePopup(); }
+  const pasted = Boolean(req.ctx.settings.reviews?.popup) || Boolean(upsellCfg(u));
+  res.json({ upsell: u, popupOn: Boolean(req.ctx.settings.reviews?.popup), pasted });
+});
+
+app.get('/api/upsell-products', requireShop, async (req, res) => {
+  const q = String(req.query.q || '').replace(/["\\]/g, ' ').trim().slice(0, 60);
+  try {
+    const d = await gql(
+      `query($q:String){ products(first:15, query:$q, sortKey:TITLE){ nodes{ id title handle status featuredImage{ url } } } }`,
+      { q: `status:active${q ? ` title:*${q}*` : ''}` }
+    );
+    res.json({ products: d.products.nodes.map((p) => ({ id: p.id.split('/').pop(), title: p.title, handle: p.handle, image: p.featuredImage?.url || '' })) });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+app.post('/api/upsell-settings', requireShop, async (req, res) => {
+  const rec = await getShop(req.ctx.shop);
+  const b = req.body || {};
+  const part = (x = {}) => ({
+    on: Boolean(x.on), title: String(x.title || '').slice(0, 60), max: Math.min(6, Math.max(1, Number(x.max) || 3)),
+    mode: x.mode === 'pick' ? 'pick' : 'auto', picks: cleanPicks(x.picks),
+  });
+  const upsell = { fbt: part(b.fbt), cart: part(b.cart), color: /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : '#1a1a1a', btn: String(b.btn || '').slice(0, 40) };
+  const settings = { ...(rec.settings || {}), upsell };
+  await saveShop(req.ctx.shop, { ...rec, settings, shop: undefined, active: undefined });
+  req.ctx.settings = mergeSettings(settings);
+  try { await syncPopup(); res.json({ ok: true }); }
+  catch (e) { res.status(400).json({ error: `Not sent to the store: ${e.message}` }); }
 });
 
 // ---------- Meta ads (read only) ----------

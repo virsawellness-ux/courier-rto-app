@@ -162,8 +162,14 @@ export async function syncPopup() {
     delay: Math.min(60, Math.max(1, Number(set.popupDelay) || 6)),
     show: Math.min(60, Math.max(2, Number(set.popupShow) || 7)), gap: Math.min(300, Math.max(1, Number(set.popupGap) || 5)), min,
   };
-  const value = { enabled: Boolean(set.popup), ...cfg, cfg, items };
-  const shopId = (await gql('{ shop { id } }')).shop.id;
+  // Upsell blocks (bought together on product pages, cart upsell) ride on the same store code
+  const shopInfo = (await gql('{ shop { id currencyFormats { moneyFormat } } }')).shop;
+  const up = upsellCfg(current().settings.upsell);
+  cfg.popup = Boolean(set.popup);
+  cfg.money = String(shopInfo.currencyFormats?.moneyFormat || '{{amount}}').replace(/<[^>]*>/g, '');
+  if (up) cfg.up = up;
+  const value = { enabled: Boolean(set.popup) || Boolean(up), ...cfg, cfg, items };
+  const shopId = shopInfo.id;
   const d = await gql(
     `mutation($m:[MetafieldsSetInput!]!){ metafieldsSet(metafields:$m){ userErrors{ message } } }`,
     { m: [
@@ -175,6 +181,22 @@ export async function syncPopup() {
   const errs = d.metafieldsSet.userErrors;
   if (errs.length) throw new Error(errs.map((e) => e.message).join('; '));
   return value;
+}
+
+// Settings for the "Frequently bought together" and cart upsell blocks, cleaned up for the store
+export function upsellCfg(u = {}) {
+  const part = (x = {}, title) => ({
+    on: Boolean(x.on),
+    title: short(x.title || title, 60),
+    max: Math.min(6, Math.max(1, Number(x.max) || 3)),
+    mode: x.mode === 'pick' ? 'pick' : 'auto',
+    picks: (Array.isArray(x.picks) ? x.picks : []).map((p) => String(p.handle || '')).filter((h) => /^[\w-]+$/.test(h)).slice(0, 12),
+  });
+  const fbt = part(u.fbt, 'Frequently bought together');
+  const cart = part(u.cart, 'Complete your routine');
+  if (!fbt.on && !cart.on) return null;
+  const color = /^#[0-9a-f]{6}$/i.test(u.color || '') ? u.color : '#1a1a1a';
+  return { fbt, cart, color, btn: short(u.btn || 'Add selected to cart', 40) };
 }
 
 // Many review changes come in a row (bulk actions, uploads): rebuild the popup once, a few seconds after the last one

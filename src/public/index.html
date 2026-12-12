@@ -282,6 +282,16 @@
   }
   #payStats .stat .v, #adsStats .stat .v, #adsProfitStats .stat .v { font-size:clamp(18px,2.1cqi,30px); }
   @media (min-width:641px) { .trend-chart svg { height:300px; } .trend-chart { min-height:300px; } }
+  .upbox { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-top:10px; }
+  .upbox .u-more { margin:6px 0 0 28px; }
+  .upbox.off .u-more { display:none; }
+  .u-picks { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+  .u-chip { display:inline-flex; align-items:center; gap:8px; padding:4px 6px 4px 4px; border:1px solid var(--line); border-radius:10px; background:#fff; font-size:13px; }
+  .u-chip img, .u-res img { width:30px; height:30px; object-fit:cover; border-radius:6px; background:#f1f5f9; }
+  .u-chip button { border:0; background:none; padding:0 4px; font-size:16px; cursor:pointer; color:var(--muted); box-shadow:none; }
+  .u-res { max-height:220px; overflow:auto; border:1px solid var(--line); border-radius:10px; margin-top:6px; }
+  .u-res div { display:flex; align-items:center; gap:10px; padding:6px 10px; cursor:pointer; font-size:13px; }
+  .u-res div:hover { background:var(--soft); }
 </style>
 </head>
 <body>
@@ -305,6 +315,7 @@
     <a href="/payments" data-p="payments"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg><span>Payments</span></a>
     <a href="/ads" data-p="ads"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>Ads ROAS</span></a>
     <a href="/reviews" data-p="reviews"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg><span>Reviews</span></a>
+    <a href="/upsell" data-p="upsell"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.6 12.2a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.5L21.5 8H6.2"/><path d="M14 7.5V12M11.8 9.8h4.4"/></svg><span>Upsell</span></a>
     <div class="sidelabel">Setup</div>
     <a href="/settings" data-p="settings"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><span>Settings</span></a>
   </nav>
@@ -618,6 +629,32 @@
       </div>
       <p class="desc">Usually you do not need this part: use "Link campaigns to products" above. The app links each ad by itself from the <b>product link</b> in the ad, or from <b>product words</b> in the ad, ad set or campaign name (e.g. "canola", "d3", "multigrain"). Change one ad here only if a campaign sells several products. "Product" = this ad only, "Whole campaign" = all ads in its campaign.</p>
       <div class="scroll" style="max-height:560px;overflow:auto"><table><thead><tr><th>Campaign / ad</th><th>Ad spend</th><th>Meta purchases</th><th>Product</th><th>Linked by</th><th>Whole campaign</th></tr></thead><tbody id="adsAdBody"></tbody></table></div>
+    </div>
+    <div class="card" id="upCard" hidden>
+      <div class="card-h"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.6 12.2a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.5L21.5 8H6.2"/></svg></span><h2>Sell more with suggestions</h2></div>
+      <p class="desc">Show other products to the customer on the product page and in the cart, so they add more to one order.</p>
+      <div id="upNote" class="muted" style="padding:10px 12px;border-radius:10px;background:var(--soft);border:1px solid var(--line);margin-bottom:12px" hidden></div>
+      <div class="upbox" data-k="fbt">
+        <label class="chk"><input type="checkbox" class="u-on" /> <span><b>Frequently bought together</b> on product pages, below the Buy buttons</span></label>
+        <div class="u-more">
+          <div class="row"><label>Heading <input class="u-title" maxlength="60" style="width:260px" /></label><label>Show up to <select class="u-max"><option>1</option><option>2</option><option selected>3</option><option>4</option></select> products</label></div>
+          <div class="row" style="margin-top:8px"><label class="chk" style="margin:0"><input type="radio" value="auto" class="u-mode" /> <span>Automatic: Shopify picks products that are bought with this one</span></label></div>
+          <div class="row"><label class="chk" style="margin:0"><input type="radio" value="pick" class="u-mode" /> <span>I choose the products (same on every product page)</span></label></div>
+          <div class="u-pickbox"></div>
+        </div>
+      </div>
+      <div class="upbox" data-k="cart">
+        <label class="chk"><input type="checkbox" class="u-on" /> <span><b>Cart suggestions</b>: products with a "+ Add" button inside the cart</span></label>
+        <div class="u-more">
+          <div class="row"><label>Heading <input class="u-title" maxlength="60" style="width:260px" /></label><label>Show up to <select class="u-max"><option>1</option><option selected>2</option><option>3</option><option>4</option></select> products</label></div>
+          <div class="row" style="margin-top:8px"><label class="chk" style="margin:0"><input type="radio" value="auto" class="u-mode" /> <span>Automatic: Shopify picks products that go with what is in the cart</span></label></div>
+          <div class="row"><label class="chk" style="margin:0"><input type="radio" value="pick" class="u-mode" /> <span>I choose the products</span></label></div>
+          <div class="u-pickbox"></div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:14px"><label>Button colour <input type="color" id="upColor" value="#1a1a1a" style="width:44px;height:32px;padding:2px" /></label><label>Button text <input id="upBtn" maxlength="40" style="width:200px" /></label></div>
+      <div class="row" style="margin-top:14px"><button type="button" id="upSave">Save</button><span class="muted" id="upMsg"></span></div>
+      <div id="upErr" class="err"></div>
     </div>
     <details class="card" id="revImport" hidden>
       <summary class="card-h"><span class="ico"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></svg></span><h2>Upload many reviews (CSV / Excel)</h2><svg class="chev" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
@@ -1747,6 +1784,67 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       pcOut.textContent = (v.error ? 'Problem: ' + v.error : `COD: ${rs(v.cod)}\nCharges: ${rs(v.charges)}\nAmount: ${rs(v.net)}\nPaid: ${v.paid ? 'Yes' : 'No'}${v.paidOn ? ' on ' + v.paidOn : ''}\nRef: ${v.ref || '-'}`) + (r.pay ? `\n\nPayment status:\n${JSON.stringify(r.pay, null, 2).slice(0, 2500)}` : '') + `\n\nCourier answer:\n${JSON.stringify(r.track, null, 2).slice(0, 4000)}`;
     };
     loadPay();
+  }
+  if (PAGE === 'upsell') {
+    for (const c of document.querySelectorAll('#app > .card')) c.hidden = c.id !== 'upCard';
+    pageTitle.textContent = 'Upsell';
+    pageSub.textContent = 'Frequently bought together on product pages, and suggestions inside the cart.';
+    const boxes = [...document.querySelectorAll('.upbox')];
+    const PICKS = { fbt: [], cart: [] };
+    const DEF = { fbt: 'Frequently bought together', cart: 'Complete your routine' };
+    function drawPicks(b) {
+      const k = b.dataset.k, el = b.querySelector('.u-pickbox');
+      el.hidden = b.querySelector('.u-mode[value="pick"]').checked ? false : true;
+      el.innerHTML = '<div class="u-picks">' + PICKS[k].map((p, i) => `<span class="u-chip">${p.image ? `<img src="${esc(p.image + (p.image.includes('?') ? '&' : '?') + 'width=60')}" alt="">` : ''}${esc(p.title)}<button type="button" data-x="${i}" title="Remove">&times;</button></span>`).join('') + '</div>' +
+        '<input class="search u-q" placeholder="Search a product to add" style="width:300px" /><div class="u-res" hidden></div>';
+      el.querySelectorAll('[data-x]').forEach(x => x.onclick = () => { PICKS[k].splice(Number(x.dataset.x), 1); drawPicks(b); });
+      let t; const q = el.querySelector('.u-q'), res = el.querySelector('.u-res');
+      const find = async () => {
+        const r = await api('/api/upsell-products?q=' + encodeURIComponent(q.value.trim()));
+        if (r.error) { res.hidden = false; res.innerHTML = `<div class="err">${esc(r.error)}</div>`; return; }
+        res.hidden = false;
+        res.innerHTML = r.products.filter(p => !PICKS[k].some(x => x.id === p.id)).map(p => `<div data-id="${esc(p.id)}">${p.image ? `<img src="${esc(p.image + (p.image.includes('?') ? '&' : '?') + 'width=60')}" alt="">` : ''}${esc(p.title)}</div>`).join('') || '<div class="muted">No products found</div>';
+        res.querySelectorAll('[data-id]').forEach(d => d.onclick = () => { const p = r.products.find(x => x.id === d.dataset.id); if (PICKS[k].length < 12) PICKS[k].push(p); drawPicks(b); });
+      };
+      q.oninput = () => { clearTimeout(t); t = setTimeout(find, 350); };
+      q.onfocus = () => { if (res.hidden) find(); };
+    }
+    function sync(b) { b.classList.toggle('off', !b.querySelector('.u-on').checked); drawPicks(b); }
+    boxes.forEach(b => {
+      b.querySelectorAll('.u-mode').forEach(r => r.name = 'mode-' + b.dataset.k);
+      b.addEventListener('change', e => { if (e.target.matches('.u-on,.u-mode')) sync(b); });
+    });
+    (async () => {
+      const r = await api('/api/upsell');
+      if (r.error) { upErr.textContent = r.error; return; }
+      const u = r.upsell || {};
+      boxes.forEach(b => {
+        const k = b.dataset.k, x = u[k] || {};
+        b.querySelector('.u-on').checked = Boolean(x.on);
+        b.querySelector('.u-title').value = x.title || DEF[k];
+        if (x.max) b.querySelector('.u-max').value = String(x.max);
+        b.querySelector(`.u-mode[value="${x.mode === 'pick' ? 'pick' : 'auto'}"]`).checked = true;
+        PICKS[k] = x.picks || [];
+        sync(b);
+      });
+      upColor.value = u.color || '#1a1a1a';
+      upBtn.value = u.btn || 'Add selected to cart';
+      upNote.hidden = false;
+      upNote.innerHTML = 'No new code is needed in your theme: this uses the same store code as the <b>Review popup</b> (box 3 on the <a href="/reviews">Reviews</a> page, in the theme Footer). If you never pasted box 3, paste it once.';
+    })();
+    upSave.onclick = async () => {
+      upErr.textContent = ''; upMsg.textContent = 'Saving...';
+      const body = { color: upColor.value, btn: upBtn.value.trim() };
+      boxes.forEach(b => {
+        const k = b.dataset.k;
+        body[k] = { on: b.querySelector('.u-on').checked, title: b.querySelector('.u-title').value.trim(), max: b.querySelector('.u-max').value, mode: b.querySelector('.u-mode:checked')?.value || 'auto', picks: PICKS[k] };
+        if (body[k].on && body[k].mode === 'pick' && !PICKS[k].length) upErr.textContent = 'Choose at least one product, or pick Automatic.';
+      });
+      if (upErr.textContent) { upMsg.textContent = ''; return; }
+      const r = await api('/api/upsell-settings', { method: 'POST', body: JSON.stringify(body) });
+      upMsg.textContent = r.error ? '' : 'Saved. Open your store to see it (refresh the page).';
+      if (r.error) upErr.textContent = r.error;
+    };
   }
   if (PAGE === 'settings') {
     for (const c of document.querySelectorAll('#app > .card')) c.hidden = c.id !== 'setCard';
