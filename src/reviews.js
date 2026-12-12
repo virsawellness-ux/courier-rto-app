@@ -1,6 +1,8 @@
 // Product reviews: customers write them on the product page, the merchant approves them in the app,
 // and approved reviews are copied into the product's metafields. The store's product page then shows
 // them straight from Shopify (fast, works even while our free server is asleep, and Google can read them).
+import fs from 'node:fs';
+import crypto from 'node:crypto';
 import { config, current, runForShop } from './config.js';
 import { gql } from './shopify.js';
 import { listReviews, updateReview } from './db.js';
@@ -126,6 +128,11 @@ export async function allProducts() {
 const noTags = (s) => String(s || '').replace(/</g, '‹').replace(/>/g, '›');
 const short = (s, n) => { const t = noTags(s).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
 
+// The popup's look and behaviour live in the shop metafield store_reviews.popup_code, so changing the popup
+// later needs only a new app deploy, not new code in the theme.
+const POPUP_CODE = fs.readFileSync(new URL('./public/popup-code.html', import.meta.url), 'utf8');
+export const POPUP_CODE_HASH = crypto.createHash('sha1').update(POPUP_CODE).digest('hex').slice(0, 10);
+
 export async function syncPopup() {
   const set = current().settings.reviews || {};
   const min = [1, 2, 3, 4, 5].includes(Number(set.popupMin)) ? Number(set.popupMin) : 4;
@@ -151,15 +158,20 @@ export async function syncPopup() {
       product: short(p.title, 60), image: p.featuredImage?.url || '', url: `/products/${p.handle}`,
     };
   });
-  const value = {
-    enabled: Boolean(set.popup), delay: Math.min(60, Math.max(1, Number(set.popupDelay) || 6)),
-    show: Math.min(60, Math.max(2, Number(set.popupShow) || 7)), gap: Math.min(300, Math.max(1, Number(set.popupGap) || 5)), items,
+  const cfg = {
+    delay: Math.min(60, Math.max(1, Number(set.popupDelay) || 6)),
+    show: Math.min(60, Math.max(2, Number(set.popupShow) || 7)), gap: Math.min(300, Math.max(1, Number(set.popupGap) || 5)), min,
   };
+  const value = { enabled: Boolean(set.popup), ...cfg, cfg, items };
   const shopId = (await gql('{ shop { id } }')).shop.id;
   const d = await gql(
     `mutation($m:[MetafieldsSetInput!]!){ metafieldsSet(metafields:$m){ userErrors{ message } } }`,
-    { m: [{ ownerId: shopId, namespace: NS, key: 'popup', type: 'json', value: JSON.stringify(value) }] }
+    { m: [
+      { ownerId: shopId, namespace: NS, key: 'popup', type: 'json', value: JSON.stringify(value) },
+      { ownerId: shopId, namespace: NS, key: 'popup_code', type: 'multi_line_text_field', value: POPUP_CODE },
+    ] }
   );
+  current().popupCode = POPUP_CODE_HASH;
   const errs = d.metafieldsSet.userErrors;
   if (errs.length) throw new Error(errs.map((e) => e.message).join('; '));
   return value;

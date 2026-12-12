@@ -12,7 +12,7 @@ import { duplicateOrders, explainError } from './duplicates.js';
 import { deleteSnapshots, initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
 import { adsReport, checkAccounts, cleanAccounts, clearAdsCache, refreshPreset } from './ads.js';
 import { refreshPayments, importPayments, paymentsList, postexRaw, mnpRaw } from './payments.js';
-import { productInfo, syncProduct, syncPopup, allProducts, uploadPhoto, photosFromUrls, resolvePhotos, deletePhotos, orderHasProduct, NS as REVIEWS_NS } from './reviews.js';
+import { productInfo, syncProduct, syncPopup, schedulePopup, POPUP_CODE_HASH, allProducts, uploadPhoto, photosFromUrls, resolvePhotos, deletePhotos, orderHasProduct, NS as REVIEWS_NS } from './reviews.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -334,6 +334,8 @@ app.get('/api/reviews', requireShop, async (req, res) => {
   const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
   const q = String(req.query.q || '').trim().slice(0, 100);
   const rating = [1, 2, 3, 4, 5].includes(Number(req.query.rating)) ? Number(req.query.rating) : 0;
+  // After an app update: send the new popup code to the store once
+  if (req.ctx.settings.reviews?.popup && req.ctx.popupCode !== POPUP_CODE_HASH) { req.ctx.popupCode = POPUP_CODE_HASH; schedulePopup(); }
   const { rows: reviews, total } = await listReviews(req.ctx.shop, { status, q, rating, limit: PER, offset: (page - 1) * PER, withTotal: true });
   // Photos Shopify was still processing: get their links now (a few at a time)
   for (const r of reviews.filter((x) => x.photos.some((p) => !p.url && !p.failed)).slice(0, 30)) {

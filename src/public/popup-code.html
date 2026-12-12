@@ -1,0 +1,69 @@
+<style>
+.srp{position:fixed;left:14px;bottom:14px;z-index:2147482000;width:150px;background:#fff;color:#1a1a1a;border-radius:10px;box-shadow:0 5px 20px rgba(0,0,0,.18);overflow:hidden;font-family:inherit;opacity:0;transform:translateY(14px);transition:opacity .4s,transform .4s}
+.srp.on{opacity:1;transform:none}
+.srp[hidden],.srp [hidden]{display:none!important}
+.srp a{color:inherit;text-decoration:none;display:block}
+.srp-x{position:absolute;top:5px;right:5px;width:20px;height:20px;border:0;border-radius:50%;background:rgba(255,255,255,.92);color:#333;font-size:14px;line-height:20px;padding:0;cursor:pointer;z-index:2}
+.srp-ph{display:block;width:100%;height:100px;object-fit:cover;background:#f2f2f2}
+.srp-in{padding:8px 10px 6px}
+.srp-n{font-weight:700;font-size:12px;margin:0 0 3px;padding-right:14px}
+.srp-st{color:#f5a623;font-size:12px;letter-spacing:1px;line-height:1}
+.srp-st span{color:#d6d6d6}
+.srp-q{font-size:11.5px;line-height:1.35;margin:5px 0 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.srp-p{display:flex;align-items:center;gap:6px;border-top:1px solid #eee;padding:6px 10px;font-size:10.5px;color:#555}
+.srp-p img{width:24px;height:24px;object-fit:cover;border-radius:4px;flex:none;background:#f2f2f2}
+.srp-p span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@media (max-width:600px){.srp{width:130px;left:8px;bottom:8px}.srp-ph{height:80px}.srp-q{-webkit-line-clamp:2}}
+</style>
+<script>
+(function () {
+  var box = document.getElementById('sr-pop');
+  if (!box || box.getAttribute('data-ready')) return;
+  box.setAttribute('data-ready', '1');
+  try { if (sessionStorage.getItem('srp-closed')) return; } catch (e) {}
+  function read(k) { try { return JSON.parse(box.getAttribute(k) || 'null'); } catch (e) { return null; } }
+  var cfg = read('data-cfg') || {};
+  var items = read('data-items') || [];
+  var min = Number(cfg.min) || 1;
+  function cut(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  // On a product page: only that product's own reviews
+  if (box.hasAttribute('data-pitems')) {
+    var p = read('data-pitems') || [], title = box.getAttribute('data-ptitle') || '', img = box.getAttribute('data-pimg') || '', url = box.getAttribute('data-purl') || '#';
+    p = p.filter(function (r) { return Number(r.rating) >= min && String(r.body || '').trim().length > 2; });
+    p.sort(function (a, b) { return ((b.photos || []).length ? 1 : 0) - ((a.photos || []).length ? 1 : 0); });
+    items = p.slice(0, 30).map(function (r) {
+      return { name: cut(r.name, 40), rating: Number(r.rating), body: cut(r.body, 140), photo: (r.photos || [])[0] || '', product: cut(title, 60), image: img, url: url };
+    });
+  }
+  if (!items.length) return;
+  for (var i = items.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = items[i]; items[i] = items[j]; items[j] = t; }
+  var first = (Number(cfg.delay) || 6) * 1000, showFor = (Number(cfg.show) || 7) * 1000, gap = (Number(cfg.gap) || 5) * 1000;
+  box.innerHTML = '<button type="button" class="srp-x" aria-label="Close">&#215;</button><a class="srp-a" href="#"><img class="srp-ph" alt=""><div class="srp-in"><p class="srp-n"></p><div class="srp-st"></div><p class="srp-q"></p></div><div class="srp-p"><img alt=""><span></span></div></a>';
+  var at = 0, timer, ph = box.querySelector('.srp-ph'), pimg = box.querySelector('.srp-p img');
+  function size(u, w) { return u ? u + (u.indexOf('?') > -1 ? '&' : '?') + 'width=' + w : ''; }
+  function show() {
+    var r = items[at++ % items.length];
+    box.querySelector('.srp-a').href = r.url || '#';
+    if (r.photo) { ph.src = size(r.photo, 300); ph.hidden = false; } else { ph.hidden = true; }
+    box.querySelector('.srp-n').textContent = r.name;
+    box.querySelector('.srp-st').innerHTML = '★★★★★'.slice(0, r.rating) + '<span>' + '★★★★★'.slice(r.rating) + '</span>';
+    box.querySelector('.srp-q').textContent = '“' + r.body + '”';
+    pimg.src = r.image ? size(r.image, 60) : ''; pimg.hidden = !r.image;
+    box.querySelector('.srp-p span').textContent = r.product;
+    box.hidden = false;
+    requestAnimationFrame(function () { box.classList.add('on'); });
+    timer = setTimeout(hide, showFor);
+  }
+  function hide() {
+    box.classList.remove('on');
+    timer = setTimeout(function () { box.hidden = true; timer = setTimeout(show, gap); }, 400);
+  }
+  box.onmouseenter = function () { clearTimeout(timer); };
+  box.onmouseleave = function () { clearTimeout(timer); if (box.classList.contains('on')) timer = setTimeout(hide, 3000); };
+  box.querySelector('.srp-x').onclick = function (e) {
+    e.preventDefault(); clearTimeout(timer); box.classList.remove('on'); box.hidden = true;
+    try { sessionStorage.setItem('srp-closed', '1'); } catch (e2) {}
+  };
+  timer = setTimeout(show, first);
+})();
+</script>
