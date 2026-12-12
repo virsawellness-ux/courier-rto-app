@@ -12,7 +12,7 @@ import { duplicateOrders, explainError } from './duplicates.js';
 import { deleteSnapshots, initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
 import { adsReport, checkAccounts, cleanAccounts, clearAdsCache, refreshPreset } from './ads.js';
 import { refreshPayments, importPayments, paymentsList, postexRaw, mnpRaw } from './payments.js';
-import { productInfo, syncProduct, allProducts, uploadPhoto, photosFromUrls, resolvePhotos, deletePhotos, orderHasProduct, NS as REVIEWS_NS } from './reviews.js';
+import { productInfo, syncProduct, syncPopup, allProducts, uploadPhoto, photosFromUrls, resolvePhotos, deletePhotos, orderHasProduct, NS as REVIEWS_NS } from './reviews.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -345,6 +345,11 @@ app.get('/api/reviews', requireShop, async (req, res) => {
     counts: await countReviews(req.ctx.shop),
     autoPublish: Boolean(req.ctx.settings.reviews?.autoPublish),
     showDate: Boolean(req.ctx.settings.reviews?.showDate),
+    popup: Boolean(req.ctx.settings.reviews?.popup),
+    popupMin: Number(req.ctx.settings.reviews?.popupMin) || 4,
+    popupDelay: Number(req.ctx.settings.reviews?.popupDelay) || 6,
+    popupShow: Number(req.ctx.settings.reviews?.popupShow) || 7,
+    popupGap: Number(req.ctx.settings.reviews?.popupGap) || 5,
     appUrl: base.appUrl, namespace: REVIEWS_NS,
   });
 });
@@ -482,7 +487,14 @@ app.post('/api/reviews-import', requireShop, async (req, res) => {
 app.post('/api/reviews-settings', requireShop, async (req, res) => {
   const rec = await getShop(req.ctx.shop);
   const old = req.ctx.settings.reviews || {};
-  const next = { autoPublish: Boolean(req.body?.autoPublish), showDate: Boolean(req.body?.showDate) };
+  const b = req.body || {};
+  const next = {
+    autoPublish: Boolean(b.autoPublish), showDate: Boolean(b.showDate),
+    popup: Boolean(b.popup), popupMin: [1, 2, 3, 4, 5].includes(Number(b.popupMin)) ? Number(b.popupMin) : 4,
+    popupDelay: Math.min(60, Math.max(1, Number(b.popupDelay) || 6)),
+    popupShow: Math.min(60, Math.max(2, Number(b.popupShow) || 7)),
+    popupGap: Math.min(300, Math.max(1, Number(b.popupGap) || 5)),
+  };
   const settings = { ...(rec.settings || {}), reviews: next };
   await saveShop(req.ctx.shop, { ...rec, settings, shop: undefined, active: undefined });
   req.ctx.settings = mergeSettings(settings);
@@ -492,6 +504,10 @@ app.post('/api/reviews-settings', requireShop, async (req, res) => {
     for (const id of ids) {
       try { await syncProduct(id); } catch (e) { return res.status(400).json({ error: e.message }); }
     }
+  }
+  if (old.popup !== next.popup || old.popupMin !== next.popupMin || old.popupDelay !== next.popupDelay || old.popupShow !== next.popupShow || old.popupGap !== next.popupGap) {
+    try { const v = await syncPopup(); return res.json({ ok: true, popupCount: v.items.length }); }
+    catch (e) { return res.status(400).json({ error: `Popup not updated: ${e.message}` }); }
   }
   res.json({ ok: true });
 });

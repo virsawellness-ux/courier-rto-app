@@ -1,7 +1,7 @@
 // Product reviews: customers write them on the product page, the merchant approves them in the app,
 // and approved reviews are copied into the product's metafields. The store's product page then shows
 // them straight from Shopify (fast, works even while our free server is asleep, and Google can read them).
-import { config, current } from './config.js';
+import { config, current, runForShop } from './config.js';
 import { gql } from './shopify.js';
 import { listReviews, updateReview } from './db.js';
 
@@ -121,8 +121,62 @@ export async function allProducts() {
   return out;
 }
 
+// ---------- Review popup (small card bottom-left on every page) ----------
+// Saved in the shop's metafield store_reviews.popup, so the store shows it even while our server sleeps.
+const noTags = (s) => String(s || '').replace(/</g, '‹').replace(/>/g, '›');
+const short = (s, n) => { const t = noTags(s).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
+
+export async function syncPopup() {
+  const set = current().settings.reviews || {};
+  const min = [1, 2, 3, 4, 5].includes(Number(set.popupMin)) ? Number(set.popupMin) : 4;
+  const recent = (await listReviews(config.shop, { status: 'published', limit: 400 }))
+    .filter((r) => Number(r.rating) >= min && String(r.body || '').trim().length >= 3);
+  // Reviews with photos first, then the newest
+  const withPhoto = recent.filter((r) => r.photos.some((p) => p.url));
+  const picked = [...withPhoto, ...recent.filter((r) => !withPhoto.includes(r))].slice(0, 30);
+  const ids = [...new Set(picked.map((r) => r.productId))];
+  const products = new Map();
+  for (let i = 0; i < ids.length; i += 50) {
+    const d = await gql(
+      `query($ids:[ID!]!){ nodes(ids:$ids){ ... on Product { id title handle status featuredImage{ url } } } }`,
+      { ids: ids.slice(i, i + 50).map(gid) }
+    );
+    for (const p of d.nodes) if (p?.id && p.status === 'ACTIVE') products.set(p.id.split('/').pop(), p);
+  }
+  const items = picked.filter((r) => products.has(r.productId)).map((r) => {
+    const p = products.get(r.productId);
+    return {
+      name: short(r.name, 40), rating: Number(r.rating), body: short(r.body, 140),
+      photo: r.photos.find((x) => x.url)?.url || '',
+      product: short(p.title, 60), image: p.featuredImage?.url || '', url: `/products/${p.handle}`,
+    };
+  });
+  const value = {
+    enabled: Boolean(set.popup), delay: Math.min(60, Math.max(1, Number(set.popupDelay) || 6)),
+    show: Math.min(60, Math.max(2, Number(set.popupShow) || 7)), gap: Math.min(300, Math.max(1, Number(set.popupGap) || 5)), items,
+  };
+  const shopId = (await gql('{ shop { id } }')).shop.id;
+  const d = await gql(
+    `mutation($m:[MetafieldsSetInput!]!){ metafieldsSet(metafields:$m){ userErrors{ message } } }`,
+    { m: [{ ownerId: shopId, namespace: NS, key: 'popup', type: 'json', value: JSON.stringify(value) }] }
+  );
+  const errs = d.metafieldsSet.userErrors;
+  if (errs.length) throw new Error(errs.map((e) => e.message).join('; '));
+  return value;
+}
+
+// Many review changes come in a row (bulk actions, uploads): rebuild the popup once, a few seconds after the last one
+export function schedulePopup() {
+  const ctx = current();
+  clearTimeout(ctx.popupTimer);
+  ctx.popupTimer = setTimeout(() => {
+    runForShop(ctx, syncPopup).catch((e) => console.warn('Review popup not updated', ctx.shop, e.message));
+  }, 4000);
+}
+
 // Copy this product's approved reviews into its metafields
 export async function syncProduct(productId) {
+  schedulePopup();
   const all = await listReviews(config.shop, { status: 'published', productId, limit: 5000 });
   for (const r of all.slice(0, KEEP)) {
     try { if (await resolvePhotos(r.photos)) await updateReview(config.shop, r.id, { photos: r.photos }); }

@@ -466,6 +466,11 @@
       <div class="row" id="revTabs" style="gap:8px"></div>
       <label class="chk" style="margin-top:12px"><input type="checkbox" id="revAuto" /> <span>Publish new reviews automatically (otherwise they wait here for your approval)</span></label>
       <label class="chk"><input type="checkbox" id="revDate" /> <span>Show the review date on the store</span></label>
+      <div class="row" style="margin:4px 0 0"><label class="chk" style="margin:0"><input type="checkbox" id="revPop" /> <span><b>Review popup</b>: show a small review card at the bottom-left of the store</span></label>
+        <label>Only <select id="revPopMin"><option value="5">5 star</option><option value="4">4+ star</option><option value="3">3+ star</option><option value="1">all</option></select> reviews</label>
+        <label>First card after <input id="revPopDelay" type="number" min="1" max="60" style="width:64px" /> sec</label>
+        <label>Each card shows for <input id="revPopShow" type="number" min="2" max="60" style="width:64px" /> sec</label>
+        <label>Next card after <input id="revPopGap" type="number" min="1" max="300" style="width:64px" /> sec</label><span class="muted" id="revPopMsg"></span></div>
       <div id="revMsg" class="err"></div>
       <div class="row" id="revBulk" hidden style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--soft);border:1px solid var(--line)">
         <b id="revSelInfo"></b><a href="#" id="revSelAll" hidden></a>
@@ -834,6 +839,69 @@
 {%- endif -%}
 </textarea>
       <div class="row" style="margin-top:6px"><button type="button" id="copyStars">Copy</button><span class="muted" id="copyStarsMsg"></span></div>
+      <h3 class="sh">3. Review popup on every page (optional)</h3>
+      <p class="muted" style="margin:0 0 6px">Turn on "Review popup" above first. Then in <b>Customize</b>, on the left find the <b>Footer</b> area, click <b>Add section &gt; Custom Liquid</b>, paste box 3 and <b>Save</b>. The footer is on every page, so the popup shows on the home page, landing pages and product pages. To stop it, just untick "Review popup".</p>
+      <textarea id="snipPop" readonly rows="4" style="width:100%;font:12px/1.4 monospace;border:1px solid var(--line);border-radius:10px;padding:10px">{%- assign rp = shop.metafields.store_reviews.popup.value -%}
+{%- if rp and rp.enabled and rp.items.size > 0 -%}
+&lt;div id="sr-pop" class="srp" hidden>
+&lt;style>
+.srp{position:fixed;left:16px;bottom:16px;z-index:2147482000;width:190px;background:#fff;color:#1a1a1a;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.18);overflow:hidden;font-family:inherit;opacity:0;transform:translateY(16px);transition:opacity .4s,transform .4s}
+.srp.on{opacity:1;transform:none}
+.srp[hidden],.srp [hidden]{display:none!important}
+.srp a{color:inherit;text-decoration:none;display:block}
+.srp-x{position:absolute;top:6px;right:6px;width:24px;height:24px;border:0;border-radius:50%;background:rgba(255,255,255,.92);color:#333;font-size:16px;line-height:24px;padding:0;cursor:pointer;z-index:2}
+.srp-ph{display:block;width:100%;height:150px;object-fit:cover;background:#f2f2f2}
+.srp-in{padding:10px 12px 8px}
+.srp-n{font-weight:700;font-size:14px;margin:0 0 4px}
+.srp-st{color:#f5a623;font-size:15px;letter-spacing:1px;line-height:1}
+.srp-st span{color:#d6d6d6}
+.srp-q{font-size:13px;line-height:1.4;margin:6px 0 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.srp-p{display:flex;align-items:center;gap:8px;border-top:1px solid #eee;padding:8px 12px;font-size:12px;color:#555}
+.srp-p img{width:30px;height:30px;object-fit:cover;border-radius:4px;flex:none;background:#f2f2f2}
+.srp-p span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@media (max-width:600px){.srp{width:160px;left:10px;bottom:10px}.srp-ph{height:120px}}
+&lt;/style>
+&lt;button type="button" class="srp-x" aria-label="Close">&amp;#215;&lt;/button>
+&lt;a class="srp-a" href="#">&lt;img class="srp-ph" alt="" hidden>&lt;div class="srp-in">&lt;p class="srp-n">&lt;/p>&lt;div class="srp-st">&lt;/div>&lt;p class="srp-q">&lt;/p>&lt;/div>&lt;div class="srp-p">&lt;img alt="">&lt;span>&lt;/span>&lt;/div>&lt;/a>
+&lt;script>
+(function () {
+  var items = {{ rp.items | json }};
+  var first = {{ rp.delay | default: 6 | json }} * 1000, showFor = {{ rp.show | default: 7 | json }} * 1000, gap = {{ rp.gap | default: 5 | json }} * 1000;
+  var box = document.getElementById('sr-pop');
+  try { if (sessionStorage.getItem('srp-closed')) return; } catch (e) {}
+  for (var i = items.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = items[i]; items[i] = items[j]; items[j] = t; }
+  var at = 0, timer, ph = box.querySelector('.srp-ph'), pimg = box.querySelector('.srp-p img');
+  function size(u, w) { return u ? u + (u.indexOf('?') > -1 ? '&amp;' : '?') + 'width=' + w : ''; }
+  function show() {
+    var r = items[at++ % items.length];
+    box.querySelector('.srp-a').href = r.url || '#';
+    if (r.photo) { ph.src = size(r.photo, 400); ph.hidden = false; } else { ph.hidden = true; }
+    box.querySelector('.srp-n').textContent = r.name;
+    box.querySelector('.srp-st').innerHTML = '★★★★★'.slice(0, r.rating) + '&lt;span>' + '★★★★★'.slice(r.rating) + '&lt;/span>';
+    box.querySelector('.srp-q').textContent = '“' + r.body + '”';
+    pimg.src = size(r.image, 80); pimg.hidden = !r.image;
+    box.querySelector('.srp-p span').textContent = r.product;
+    box.hidden = false;
+    requestAnimationFrame(function () { box.classList.add('on'); });
+    timer = setTimeout(hide, showFor);
+  }
+  function hide() {
+    box.classList.remove('on');
+    timer = setTimeout(function () { box.hidden = true; timer = setTimeout(show, gap); }, 400);
+  }
+  box.onmouseenter = function () { clearTimeout(timer); };
+  box.onmouseleave = function () { clearTimeout(timer); if (box.classList.contains('on')) timer = setTimeout(hide, 3000); };
+  box.querySelector('.srp-x').onclick = function () {
+    clearTimeout(timer); box.classList.remove('on'); box.hidden = true;
+    try { sessionStorage.setItem('srp-closed', '1'); } catch (e) {}
+  };
+  timer = setTimeout(show, first);
+})();
+&lt;/script>
+&lt;/div>
+{%- endif -%}
+</textarea>
+      <div class="row" style="margin-top:6px"><button type="button" id="copyPop">Copy</button><span class="muted" id="copyPopMsg"></span></div>
     </details>
     <details class="card" id="trackCard">
       <summary class="card-h"><span class="ico red"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><h2>Test a tracking number</h2><svg class="chev" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
@@ -1257,6 +1325,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       revInfo.textContent = (revRating.value ? `${revRating.value}-star reviews: ` : '') + `Showing ${(RPAGE - 1) * r.perPage + 1}-${(RPAGE - 1) * r.perPage + r.reviews.length} of ${RTOTAL.toLocaleString()} · page ${RPAGE} of ${pages}`;
       revPrev.disabled = RPAGE <= 1; revNext.disabled = RPAGE >= pages;
       REV = r.reviews; revAuto.checked = r.autoPublish; revDate.checked = r.showDate;
+      revPop.checked = r.popup; revPopMin.value = String(r.popupMin); revPopDelay.value = r.popupDelay; revPopShow.value = r.popupShow; revPopGap.value = r.popupGap;
       if (r.appUrl !== APP_URL) {
         APP_URL = r.appUrl || location.origin;
         snipMain.value = snipMain.defaultValue.replace('__APP_URL__', APP_URL);
@@ -1349,9 +1418,10 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     revRating.onchange = () => { RPAGE = 1; clearSel(); loadReviews(); };
     revPrev.onclick = () => { RPAGE--; loadReviews(); };
     revNext.onclick = () => { RPAGE++; loadReviews(); };
-    revAuto.onchange = revDate.onchange = async () => {
-      revMsg.textContent = '';
-      const r = await api('/api/reviews-settings', { method: 'POST', body: JSON.stringify({ autoPublish: revAuto.checked, showDate: revDate.checked }) });
+    revAuto.onchange = revDate.onchange = revPop.onchange = revPopMin.onchange = revPopDelay.onchange = revPopShow.onchange = revPopGap.onchange = async () => {
+      revMsg.textContent = ''; revPopMsg.textContent = 'Saving...';
+      const r = await api('/api/reviews-settings', { method: 'POST', body: JSON.stringify({ autoPublish: revAuto.checked, showDate: revDate.checked, popup: revPop.checked, popupMin: revPopMin.value, popupDelay: revPopDelay.value, popupShow: revPopShow.value, popupGap: revPopGap.value }) });
+      revPopMsg.textContent = r.error ? '' : r.popupCount != null ? (revPop.checked ? `Popup on, ${r.popupCount} reviews in it` : 'Popup off') : 'Saved';
       if (r.error) revMsg.textContent = r.error;
     };
     const copy = (ta, m) => () => { ta.select(); navigator.clipboard?.writeText(ta.value).catch(() => document.execCommand('copy')); m.textContent = 'Copied!'; setTimeout(() => m.textContent = '', 2000); };
@@ -1407,6 +1477,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     };
     copyMain.onclick = copy(snipMain, copyMainMsg);
     copyStars.onclick = copy(snipStars, copyStarsMsg);
+    copyPop.onclick = copy(snipPop, copyPopMsg);
     loadReviews();
   }
   if (PAGE === 'ads') {
