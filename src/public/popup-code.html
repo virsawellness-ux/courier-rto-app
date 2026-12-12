@@ -229,7 +229,12 @@
     var forms = [].slice.call(document.querySelectorAll('form[action*="/cart/add"]')).filter(function (f) {
       return !f.closest('cart-drawer,#CartDrawer,.cart-drawer,[id*="QuickAdd"],[id*="quick-add"],.quick-add-modal,product-recommendations,.product-recommendations,footer,.footer');
     });
-    var form = forms[0]; if (!form) return;
+    // The real buy form: the one with the "Buy it now" / "Add to cart" buttons (themes can have other small forms above it)
+    function shown(el) { return el && (el.offsetParent !== null || el.getClientRects().length > 0); }
+    var bin = [].slice.call(document.querySelectorAll('.shopify-payment-button,[data-shopify="payment-button"]')).filter(function (b) { return shown(b) && forms.some(function (f) { return f.contains(b) || (b.closest('product-form,.product-form') && b.closest('product-form,.product-form').contains(f)); }); })[0];
+    var form = bin ? (bin.closest('form') || forms.filter(function (f) { return bin.closest('product-form,.product-form').contains(f); })[0]) : null;
+    if (!form) form = forms.filter(function (f) { return shown(f) && f.querySelector('[name="add"],[type="submit"]'); })[0] || forms[0];
+    if (!form) return;
     product(decodeURIComponent(m[1])).then(function (main) {
       if (!main) return;
       return pick(up.fbt, [main.id], [main.id], [main.title]).then(function (list) {
@@ -245,7 +250,9 @@
             vMini(p, v) + '<span class="sru-p"></span></div>' +
             '<div class="sru-q"><button type="button" data-d="-1" aria-label="Less">&minus;</button><span>1</span><button type="button" data-d="1" aria-label="More">+</button></div></div>';
         }).join('') + '<div class="sru-f"><div class="sru-tot"></div><button type="button" class="sru-b"></button></div>';
-        var anchor = form.closest('product-form,.product-form,.product-block,.product__block,.product-single__form') || form;
+        var anchor = form.closest('product-form,.product-form,.product-single__form') || form;
+        // If the buttons sit outside the form (some themes), go below the buttons instead
+        if (bin && !anchor.contains(bin)) anchor = bin.closest('.product-form__buttons,.product-form__controls') || bin;
         anchor.parentNode.insertBefore(wrap, anchor.nextSibling);
         var rows = [].slice.call(wrap.querySelectorAll('.sru-card'));
         function mainVariant() {
