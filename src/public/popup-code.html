@@ -273,7 +273,7 @@
           var vs = chosen(), t = 0, c = 0, n = 0;
           vs.forEach(function (x) { t += x.v.price * x.q; c += Math.max(x.v.compare_at_price || 0, x.v.price) * x.q; n += x.q; });
           wrap.querySelector('.sru-tot').innerHTML = 'Total: <b>' + money(t) + '</b>' + (c > t ? '<s>' + money(c) + '</s><em>You save ' + money(c - t) + '</em>' : '');
-          wrap.querySelector('.sru-b').textContent = vs.length > 1 ? up.btn + ' (' + n + ')' : 'Add to cart';
+          wrap.querySelector('.sru-b').textContent = (vs.length > 1 ? up.btn + ' (' + n + ')' : 'Add to cart') + ' \u00b7 ' + money(t);
           return vs;
         }
         wrap.addEventListener('change', total);
