@@ -1,6 +1,6 @@
 import { config, COURIER_INFO } from './config.js';
 import { listCandidateOrders, markReturned, markDelivered, fixReturnedShipping, clearReportCache } from './shopify.js';
-import { trackAny, isReturnStatus, isDeliveredStatus, humanizeStatus } from './couriers.js';
+import { trackAny, isReturnStatus, isDeliveredStatus, humanizeStatus, adviceFromRaw, postexAdvice } from './couriers.js';
 import { dexStatuses } from './dexhook.js';
 const getName = (k) => COURIER_INFO[k]?.name;
 
@@ -21,6 +21,8 @@ function remember(o, t, r, action) {
     order: o.name, createdAt: o.createdAt, bookedAt: t.fulfillment?.createdAt || prev.bookedAt || '', tracking: t.number,
     courier: r.courier || t.company || '', status: r.status || '', error: r.error && !r.status ? r.error : '',
     isReturn: isReturnStatus(r.status), isDelivered: isDeliveredStatus(r.status), action: action ?? prev.action ?? '',
+    // re-attempt advice an agent gave in the courier portal (kept once seen)
+    advice: r.advice || (r.raw && adviceFromRaw(r.raw)) || (prev.tracking === t.number ? prev.advice : null) || null,
     checkedAt: new Date().toISOString(),
   });
 }
@@ -96,6 +98,10 @@ export function runSync() {
         const saved = pushed.get(String(t.number).trim().toUpperCase());
         let r = await trackAny(t.company, t.number, down);
         if (!r.status && saved) r = { courier: 'DEX', status: humanizeStatus(saved.status) };
+        if (r.status && /postex/i.test(r.courier || '') && !isReturnStatus(r.status) && !isDeliveredStatus(r.status)) {
+          // PostEx keeps shipper advice in a separate list: ask for it while the parcel is still on the way
+          r.advice = (r.raw && adviceFromRaw(r.raw)) || await postexAdvice(t.number).catch(() => null);
+        }
         if (r.status) {
           if (r.courier) for (const [k, n] of Object.entries(tempInARow)) if (n && getName(k) === r.courier) tempInARow[k] = 0;
           await applyStatus(o, t, r, summary);
