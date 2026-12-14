@@ -1,9 +1,7 @@
 // Product reviews: customers write them on the product page, the merchant approves them in the app,
 // and approved reviews are copied into the product's metafields. The store's product page then shows
 // them straight from Shopify (fast, works even while our free server is asleep, and Google can read them).
-import fs from 'node:fs';
-import crypto from 'node:crypto';
-import { config, current, runForShop } from './config.js';
+import { config, current } from './config.js';
 import { gql } from './shopify.js';
 import { listReviews, updateReview } from './db.js';
 
@@ -123,94 +121,8 @@ export async function allProducts() {
   return out;
 }
 
-// ---------- Review popup (small card bottom-left on every page) ----------
-// Saved in the shop's metafield store_reviews.popup, so the store shows it even while our server sleeps.
-const noTags = (s) => String(s || '').replace(/</g, '‹').replace(/>/g, '›');
-const short = (s, n) => { const t = noTags(s).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
-
-// The popup's look and behaviour live in the shop metafield store_reviews.popup_code, so changing the popup
-// later needs only a new app deploy, not new code in the theme.
-const POPUP_CODE = fs.readFileSync(new URL('./public/popup-code.html', import.meta.url), 'utf8');
-export const POPUP_CODE_HASH = crypto.createHash('sha1').update(POPUP_CODE).digest('hex').slice(0, 10);
-
-export async function syncPopup() {
-  const set = current().settings.reviews || {};
-  const min = [1, 2, 3, 4, 5].includes(Number(set.popupMin)) ? Number(set.popupMin) : 4;
-  const recent = (await listReviews(config.shop, { status: 'published', limit: 400 }))
-    .filter((r) => Number(r.rating) >= min && String(r.body || '').trim().length >= 3);
-  // Reviews with photos first, then the newest
-  const withPhoto = recent.filter((r) => r.photos.some((p) => p.url));
-  const picked = [...withPhoto, ...recent.filter((r) => !withPhoto.includes(r))].slice(0, 30);
-  const ids = [...new Set(picked.map((r) => r.productId))];
-  const products = new Map();
-  for (let i = 0; i < ids.length; i += 50) {
-    const d = await gql(
-      `query($ids:[ID!]!){ nodes(ids:$ids){ ... on Product { id title handle status featuredImage{ url } } } }`,
-      { ids: ids.slice(i, i + 50).map(gid) }
-    );
-    for (const p of d.nodes) if (p?.id && p.status === 'ACTIVE') products.set(p.id.split('/').pop(), p);
-  }
-  const items = picked.filter((r) => products.has(r.productId)).map((r) => {
-    const p = products.get(r.productId);
-    return {
-      name: short(r.name, 40), rating: Number(r.rating), body: short(r.body, 140),
-      photo: r.photos.find((x) => x.url)?.url || '',
-      product: short(p.title, 60), image: p.featuredImage?.url || '', url: `/products/${p.handle}`,
-    };
-  });
-  const cfg = {
-    delay: Math.min(60, Math.max(1, Number(set.popupDelay) || 6)),
-    show: Math.min(60, Math.max(2, Number(set.popupShow) || 7)), gap: Math.min(300, Math.max(1, Number(set.popupGap) || 5)), min,
-  };
-  // Upsell blocks (bought together on product pages, cart upsell) ride on the same store code
-  const shopInfo = (await gql('{ shop { id currencyFormats { moneyFormat } } }')).shop;
-  const up = upsellCfg(current().settings.upsell);
-  cfg.popup = Boolean(set.popup);
-  cfg.money = String(shopInfo.currencyFormats?.moneyFormat || '{{amount}}').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/<[^>]*>/g, '').trim() || '{{amount}}';
-  if (up) cfg.up = up;
-  const value = { enabled: Boolean(set.popup) || Boolean(up), ...cfg, cfg, items };
-  const shopId = shopInfo.id;
-  const d = await gql(
-    `mutation($m:[MetafieldsSetInput!]!){ metafieldsSet(metafields:$m){ userErrors{ message } } }`,
-    { m: [
-      { ownerId: shopId, namespace: NS, key: 'popup', type: 'json', value: JSON.stringify(value) },
-      { ownerId: shopId, namespace: NS, key: 'popup_code', type: 'multi_line_text_field', value: POPUP_CODE },
-    ] }
-  );
-  current().popupCode = POPUP_CODE_HASH;
-  const errs = d.metafieldsSet.userErrors;
-  if (errs.length) throw new Error(errs.map((e) => e.message).join('; '));
-  return value;
-}
-
-// Settings for the "Frequently bought together" and cart upsell blocks, cleaned up for the store
-export function upsellCfg(u = {}) {
-  const part = (x = {}, title) => ({
-    on: Boolean(x.on),
-    title: short(x.title || title, 60),
-    max: Math.min(6, Math.max(1, Number(x.max) || 3)),
-    mode: x.mode === 'pick' ? 'pick' : 'auto',
-    picks: (Array.isArray(x.picks) ? x.picks : []).map((p) => String(p.handle || '')).filter((h) => /^[\w-]+$/.test(h)).slice(0, 12),
-  });
-  const fbt = part(u.fbt, 'Frequently bought together');
-  const cart = part(u.cart, 'Complete your routine');
-  if (!fbt.on && !cart.on) return null;
-  const color = /^#[0-9a-f]{6}$/i.test(u.color || '') ? u.color : '#1a1a1a';
-  return { fbt, cart, color, btn: short(u.btn || 'Add selected to cart', 40) };
-}
-
-// Many review changes come in a row (bulk actions, uploads): rebuild the popup once, a few seconds after the last one
-export function schedulePopup() {
-  const ctx = current();
-  clearTimeout(ctx.popupTimer);
-  ctx.popupTimer = setTimeout(() => {
-    runForShop(ctx, syncPopup).catch((e) => console.warn('Review popup not updated', ctx.shop, e.message));
-  }, 4000);
-}
-
 // Copy this product's approved reviews into its metafields
 export async function syncProduct(productId) {
-  schedulePopup();
   const all = await listReviews(config.shop, { status: 'published', productId, limit: 5000 });
   for (const r of all.slice(0, KEEP)) {
     try { if (await resolvePhotos(r.photos)) await updateReview(config.shop, r.id, { photos: r.photos }); }
