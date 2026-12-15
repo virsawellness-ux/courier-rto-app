@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { base, config, getCouriers, mergeSettings, runForShop, DEFAULT_SETTINGS, COURIER_INFO, SECRET_FIELDS } from './config.js';
 import { runSync, runImport, getState, dropState, applyDexUpdate } from './sync.js';
-import { dexToken, shopForToken, readDexPayload, rememberDex, dexInfo, forgetDex } from './dexhook.js';
+import { dexToken, shopForToken, readDexPayload, rememberDex, dexInfo, forgetDex, noteAttempt } from './dexhook.js';
 import { trackAny, courierFromNumber } from './couriers.js';
 import { shopName, productReport, gql, orderCheck, ordersBeforeStart } from './shopify.js';
 import { duplicateOrders, explainError } from './duplicates.js';
@@ -46,16 +46,31 @@ app.post('/webhooks', express.raw({ type: '*/*', limit: '2mb' }), async (req, re
 // DEX needs {"success":true} back. We answer at once and update Shopify right after.
 app.get('/webhooks/dex', (_req, res) => res.json({ success: true, message: 'DEX status webhook is ready. Send updates with POST.' }));
 app.post('/webhooks/dex', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
+  const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body || '');
+  const info = { ip: req.ip, contentType: String(req.get('content-type') || '').slice(0, 60), headers: Object.keys(req.headers).filter((h) => !/^(x-forwarded|x-real-ip|cf-|true-client|rndr|x-request-id|traceparent|accept-encoding|connection|host$)/.test(h)).join(', ').slice(0, 300) };
+  const reject = (code, reason) => {
+    noteAttempt({ ok: false, reason, ...info, preview: raw.replace(/\s+/g, ' ').slice(0, 200) }).catch(() => {});
+    console.warn(JSON.stringify({ dexWebhookRejected: reason, ...info }));
+    return res.status(code).json({ success: false, message: reason });
+  };
   let body;
-  try { body = JSON.parse(Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body || '')); }
-  catch { return res.status(400).json({ success: false, message: 'Body must be JSON' }); }
+  try { body = JSON.parse(raw); }
+  catch {
+    // Form post (a=b&c=d): read it as fields
+    if (/=/.test(raw) && !/^\s*[{[]/.test(raw)) body = Object.fromEntries(new URLSearchParams(raw));
+    else return reject(400, 'Body must be JSON');
+  }
   const list = (Array.isArray(body) ? body : [body]).slice(0, 500);
+  // Token: "api-token" header as agreed with DEX (other common spellings accepted too)
+  const bearer = /^Bearer\s+(.+)$/i.exec(req.get('authorization') || '')?.[1];
+  const token = req.get('api-token') || req.get('api_token') || req.get('apitoken') || req.get('x-api-token') || bearer || req.get('authorization') || req.query.token || req.query['api-token'];
   let shop;
-  try { shop = await shopForToken(req.get('api-token') || req.query.token); }
+  try { shop = await shopForToken(token); }
   catch (e) { console.error('DEX webhook: store lookup failed', e.message); return res.status(500).json({ success: false, message: 'Server busy, please retry' }); }
-  if (!shop) return res.status(401).json({ success: false, message: 'Invalid or missing api-token' });
+  if (!shop) return reject(401, token ? 'Wrong api-token' : 'No api-token header');
   const events = list.map(readDexPayload).filter(Boolean);
-  if (!events.length) return res.status(400).json({ success: false, message: 'trackingNumber and status are required' });
+  if (!events.length) return reject(400, 'trackingNumber and status are required');
+  noteAttempt({ ok: true, shop, reason: `${events.length} update(s)`, ...info }).catch(() => {});
   try {
     const newer = [];
     for (const ev of events) if (await rememberDex(shop, ev)) newer.push(ev);

@@ -1007,7 +1007,9 @@ function dexHookHtml(w) {
 async function loadDexInfo() {
   const el = document.getElementById('dexLast'); if (!el) return;
   const d = await api('/api/dex-webhook').catch(() => ({}));
-  el.textContent = d.last ? `Last update from DEX: ${new Date(d.last.at).toLocaleString()} (${d.last.tracking}, ${d.last.status}) · ${d.count} updates, ${d.parcels} parcels` : 'No update received from DEX yet.';
+  const at = (d.attempts || [])[0];
+  el.textContent = (d.last ? `Last update from DEX: ${new Date(d.last.at).toLocaleString()} (${d.last.tracking}, ${d.last.status}) · ${d.count} updates, ${d.parcels} parcels` : 'No update received from DEX yet.')
+    + (at && !at.ok ? ` · Last call REJECTED ${new Date(at.at).toLocaleString()}: ${at.reason} (headers: ${at.headers || '-'})` : at ? '' : ' · DEX has not called this link yet.');
 }
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-copy]'); if (!b) return;

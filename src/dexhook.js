@@ -32,7 +32,10 @@ export async function shopForToken(token) {
 
 // Pull the useful fields out of one DEX payload
 export function readDexPayload(p) {
+  if (typeof p === 'string') { try { p = JSON.parse(p); } catch { return null; } }
   if (!p || typeof p !== 'object') return null;
+  // Some systems wrap the update: { data: {...} } or { data: "{...}" }
+  if (!p.trackingNumber && !p.status && p.data) return readDexPayload(p.data);
   let props = p.properties;
   if (typeof props === 'string') { try { props = JSON.parse(props); } catch { props = {}; } }
   props = props && typeof props === 'object' ? props : {};
@@ -93,9 +96,27 @@ export async function dexStatuses() {
   return (await load(current().shop)).map;
 }
 
+// ---------- Every call to the webhook (also rejected ones), so we can see if DEX reaches us at all ----------
+const ATT_SHOP = '_all';
+let attempts = null;
+let attSaveAt = 0;
+async function loadAttempts() {
+  if (!attempts) attempts = (await getSnapshot(ATT_SHOP, 'dex-attempts').catch(() => null))?.data?.list || [];
+  return attempts;
+}
+export async function noteAttempt(a) {
+  const list = await loadAttempts();
+  list.unshift({ at: new Date().toISOString(), ...a });
+  attempts = list.slice(0, 30);
+  if (Date.now() - attSaveAt > 5000 || !a.ok) { attSaveAt = Date.now(); await saveSnapshot(ATT_SHOP, 'dex-attempts', { list: attempts }).catch(() => {}); }
+}
+
 export async function dexInfo(shop) {
   const m = await load(shop);
-  return { last: m.last, count: m.count, parcels: m.map.size };
+  const list = await loadAttempts().catch(() => []);
+  // Rejected calls have no store; show them to every store (only reason, time and header names, no secrets)
+  const recent = list.filter((a) => !a.shop || a.shop === shop).slice(0, 10).map(({ shop: _s, ...a }) => a);
+  return { last: m.last, count: m.count, parcels: m.map.size, attempts: recent };
 }
 
 export const forgetDex = (shop) => memo.delete(shop);
