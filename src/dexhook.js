@@ -30,6 +30,20 @@ export async function shopForToken(token) {
   return find();
 }
 
+// Daraz Open Platform "Webhooks" page signs each push with the app's App Secret:
+// Authorization = HMAC-SHA256(App Secret, AppKey + body), hex. App key/secret/store are set on Render:
+// DARAZ_APP_KEY, DARAZ_APP_SECRET, DARAZ_SHOP (xxx.myshopify.com; may be left empty when only one store uses the app)
+export async function shopForDarazSignature(raw, sig) {
+  const key = process.env.DARAZ_APP_KEY || ''; const secret = process.env.DARAZ_APP_SECRET || '';
+  sig = String(sig || '').trim().toLowerCase();
+  if (!key || !secret || !sig) return null;
+  const ok = [key + raw, raw].some((msg) => safeEq(crypto.createHmac('sha256', secret).update(msg).digest('hex'), sig));
+  if (!ok) return null;
+  if (process.env.DARAZ_SHOP) return process.env.DARAZ_SHOP.trim();
+  const shops = await listActiveShops();
+  return shops.length === 1 ? shops[0] : null;
+}
+
 // Pull the useful fields out of one DEX payload
 export function readDexPayload(p) {
   if (typeof p === 'string') { try { p = JSON.parse(p); } catch { return null; } }

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { base, config, getCouriers, mergeSettings, runForShop, DEFAULT_SETTINGS, COURIER_INFO, SECRET_FIELDS } from './config.js';
 import { runSync, runImport, getState, dropState, applyDexUpdate } from './sync.js';
-import { dexToken, shopForToken, readDexPayload, rememberDex, dexInfo, forgetDex, noteAttempt } from './dexhook.js';
+import { dexToken, shopForToken, shopForDarazSignature, readDexPayload, rememberDex, dexInfo, forgetDex, noteAttempt } from './dexhook.js';
 import { trackAny, courierFromNumber } from './couriers.js';
 import { shopName, productReport, gql, orderCheck, ordersBeforeStart } from './shopify.js';
 import { duplicateOrders, explainError } from './duplicates.js';
@@ -65,11 +65,15 @@ app.post('/webhooks/dex', express.raw({ type: '*/*', limit: '1mb' }), async (req
   const bearer = /^Bearer\s+(.+)$/i.exec(req.get('authorization') || '')?.[1];
   const token = req.get('api-token') || req.get('api_token') || req.get('apitoken') || req.get('x-api-token') || bearer || req.get('authorization') || req.query.token || req.query['api-token'];
   let shop;
-  try { shop = await shopForToken(token); }
+  try { shop = (await shopForToken(token)) || (await shopForDarazSignature(raw, req.get('authorization'))); }
   catch (e) { console.error('DEX webhook: store lookup failed', e.message); return res.status(500).json({ success: false, message: 'Server busy, please retry' }); }
   if (!shop) return reject(401, token ? 'Wrong api-token' : 'No api-token header');
   const events = list.map(readDexPayload).filter(Boolean);
-  if (!events.length) return reject(400, 'trackingNumber and status are required');
+  if (!events.length) {
+    // Real call from DEX/Daraz but not a parcel status (e.g. a test or another message type): say OK, change nothing
+    noteAttempt({ ok: true, shop, reason: 'Received, but no tracking number/status inside (nothing changed)', ...info, preview: raw.replace(/\s+/g, ' ').slice(0, 200) }).catch(() => {});
+    return res.json({ success: true });
+  }
   noteAttempt({ ok: true, shop, reason: `${events.length} update(s)`, ...info }).catch(() => {});
   try {
     const newer = [];
