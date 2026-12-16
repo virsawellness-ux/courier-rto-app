@@ -174,6 +174,9 @@
   .stat:has(i[style*="var(--bad)"]) { --tone:#e11d48; --tone-soft:#ffe4e6; --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 14 4 9l5-5'/%3E%3Cpath d='M4 9h10.5a5.5 5.5 0 0 1 0 11H11'/%3E%3C/svg%3E"); }
   .stat:has(i[style*="var(--info)"]) { --tone:#0284c7; --tone-soft:#e0f2fe; --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 4h14v12H1z'/%3E%3Cpath d='M15 8h4l3 3v5h-7z'/%3E%3Ccircle cx='5.5' cy='18.5' r='2'/%3E%3Ccircle cx='18.5' cy='18.5' r='2'/%3E%3C/svg%3E"); }
   .stat:has(i[style*="var(--warn)"]) { --tone:#d97706; --tone-soft:#fef3c7; --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'/%3E%3Cpath d='M12 9v4M12 17h.01'/%3E%3C/svg%3E"); }
+  .stat:has(i[style*="#7c3aed"]) { --tone:#7c3aed; --tone-soft:#ede9fe; --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='4' width='14' height='17' rx='2'/%3E%3Cpath d='M9 4V3h6v1'/%3E%3Cpath d='m9 13 2 2 4-4'/%3E%3C/svg%3E"); }
+  .dsp-bar { height:10px; border-radius:99px; background:#eef2f7; overflow:hidden; display:flex; min-width:120px; }
+  .dsp-bar b { display:block; height:100%; }
   .stat:has(i[style*="#8a94a0"]) { --tone:#0d9488; --tone-soft:#def6f0; --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7l9-4 9 4-9 4-9-4z'/%3E%3Cpath d='M3 7v10l9 4 9-4V7'/%3E%3Cpath d='M12 11v10'/%3E%3C/svg%3E"); }
   .stat:has(i[style*="var(--dark)"]) { --tone:#db2777; --tone-soft:#fce7f3; --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 17l6-6 4 4 8-8'/%3E%3Cpath d='M15 7h6v6'/%3E%3C/svg%3E"); }
 
@@ -301,6 +304,7 @@
   <a href="/returned">Returned Products</a>
   <a href="/reviews">Reviews</a>
   <a href="/ads">Ads ROAS</a>
+  <a href="/dispatch">Dispatch</a>
   <a href="/payments">Payments</a>
   <a href="/settings">Settings</a>
 </ui-nav-menu>
@@ -311,6 +315,7 @@
     <a href="/" data-p="home"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Dashboard</span></a>
     <a href="/delivered" data-p="delivered"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/></svg><span>Delivered</span></a>
     <a href="/returned" data-p="returned"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span>Returned</span></a>
+    <a href="/dispatch" data-p="dispatch"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M1 4h14v12H1z"/><path d="M15 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg><span>Dispatch</span></a>
     <div class="sidelabel">Money &amp; growth</div>
     <a href="/payments" data-p="payments"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg><span>Payments</span></a>
     <a href="/ads" data-p="ads"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>Ads ROAS</span></a>
@@ -489,6 +494,37 @@
       </div>
       <div class="scroll" style="max-height:600px;overflow:auto"><table><thead><tr><th style="width:34px"><input type="checkbox" id="revAll" title="Select all on this page" /></th><th>Date</th><th>Product</th><th>Rating</th><th>Name</th><th>Review</th><th>Photos</th><th>Status</th><th></th></tr></thead><tbody id="revBody"></tbody></table></div>
       <div class="row" id="revPager" style="margin-top:10px;justify-content:space-between" hidden><span class="muted" id="revInfo"></span><div class="row"><button type="button" class="secondary" id="revPrev">Previous</button><button type="button" class="secondary" id="revNext">Next</button></div></div>
+    </div>
+    <div class="card" id="dspBar" hidden>
+      <div class="topbar">
+        <div class="row">
+          <select id="dspRange"><option value="0" selected>Today</option><option value="1">Yesterday</option><option value="7">Last 7 days</option><option value="15">Last 15 days</option><option value="30">Last 30 days</option><option value="custom">Custom date</option></select>
+          <label id="dspCustom" hidden>From <input id="dspFrom" type="date" /> to <input id="dspTo" type="date" /> <button type="button" id="dspApply">Show</button></label>
+          <button type="button" id="dspRefresh">Refresh now</button>
+          <button type="button" class="secondary" id="dspCsv">Download list</button>
+        </div>
+        <span class="muted" id="dspMsg"></span>
+      </div>
+      <p class="muted" style="margin:8px 0 0;font-size:12px">Dates = order date. <b>Booked</b> = order fulfilled in Shopify with a courier. <b>Dispatched</b> = the courier has picked up the parcel (in transit, delivered or returned). <b>Pending dispatch</b> = not booked yet, or booked but still waiting for the courier to pick it up. Cancelled orders are not counted.</p>
+    </div>
+    <div class="card stats" id="dspStats" hidden>
+      <div class="stat click" data-k=""><div class="k"><i style="background:#8a94a0"></i>Total orders</div><div class="v" id="dsTotal">-</div><div class="muted" id="dsTotalSub"></div></div>
+      <div class="stat click" data-k="booked"><div class="k"><i style="background:#7c3aed"></i>Booked</div><div class="v" id="dsBooked">-</div><div class="muted" id="dsBookedSub"></div></div>
+      <div class="stat click" data-k="dispatched"><div class="k"><i style="background:var(--info)"></i>Dispatched</div><div class="v" id="dsDisp">-</div><div class="muted" id="dsDispSub"></div></div>
+      <div class="stat click" data-k="pending"><div class="k"><i style="background:var(--warn)"></i>Pending dispatch</div><div class="v" id="dsPend">-</div><div class="muted" id="dsPendSub"></div></div>
+    </div>
+    <div class="card" id="dspCour" hidden>
+      <div class="card-h"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 4h14v12H1z"/><path d="M15 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg></span><h2>By courier</h2></div>
+      <div class="scroll"><table><thead><tr><th>Courier</th><th>Booked</th><th>Dispatched</th><th>Waiting for pickup</th><th style="width:40%">Picked up</th></tr></thead><tbody id="dspCourBody"></tbody></table></div>
+    </div>
+    <div class="card" id="dspList" hidden>
+      <div class="card-h" style="justify-content:space-between;flex-wrap:wrap">
+        <div class="row" style="gap:10px"><span class="ico amber"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><h2>Orders</h2></div>
+        <div class="row"><input id="dspSearch" class="search" placeholder="Search order, tracking, courier" /></div>
+      </div>
+      <div class="row" id="dspTabs" style="gap:8px"></div>
+      <div class="scroll" style="max-height:600px;overflow:auto"><table><thead><tr><th>Order</th><th>Order date</th><th>Booking date</th><th>Days</th><th>Courier</th><th>Tracking</th><th>Status</th><th>Stage</th></tr></thead><tbody id="dspBody"></tbody></table></div>
+      <div class="muted" id="dspMore" style="margin-top:8px;font-size:12px"></div>
     </div>
     <div class="card" id="payBar" hidden>
       <div class="topbar">
@@ -1198,7 +1234,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
   };
   stRange.onchange = loadTotals;
   stApply.onclick = loadTotals;
-  if (PAGE !== 'delivered' && PAGE !== 'returned' && PAGE !== 'reviews' && PAGE !== 'ads') { loadTotals(); setInterval(loadTotals, 10 * 60 * 1000); }
+  if (PAGE !== 'delivered' && PAGE !== 'returned' && PAGE !== 'reviews' && PAGE !== 'ads' && PAGE !== 'dispatch') { loadTotals(); setInterval(loadTotals, 10 * 60 * 1000); }
   // Double orders (same customer, more than one order)
   let DUP = [];
   const fulTxt = { FULFILLED: 'Booked', UNFULFILLED: 'Not booked', PARTIALLY_FULFILLED: 'Partly booked', IN_PROGRESS: 'In progress', ON_HOLD: 'On hold', SCHEDULED: 'Scheduled' };
@@ -1652,6 +1688,78 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = `ads-roas-${AD.from}-${AD.to}.csv`; a.click();
     };
     loadAdsSettings();
+  }
+  if (PAGE === 'dispatch') {
+    for (const c of document.querySelectorAll('#app > .card')) c.hidden = true;
+    for (const c of [dspBar, dspStats, dspCour, dspList]) c.hidden = false;
+    pageTitle.textContent = 'Dispatch';
+    pageSub.textContent = 'How many orders came in, how many are booked, picked up by the courier, and still waiting.';
+    let DS = null, DT = 'pending', DSHOW = [];
+    const lday = n => { const d = new Date(Date.now() - n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    function drange() {
+      const v = dspRange.value;
+      dspCustom.hidden = v !== 'custom';
+      if (v === 'custom') return [dspFrom.value, dspTo.value];
+      if (v === '0') return [lday(0), lday(0)];
+      if (v === '1') return [lday(1), lday(1)];
+      return [lday(Number(v) - 1), lday(0)];
+    }
+    const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '0%';
+    const n = v => Number(v || 0).toLocaleString();
+    const STG = { dispatched: ['Dispatched', 'tr'], waiting: ['Waiting', 'att'], unbooked: ['Not booked', 'ret'] };
+    const inTab = (r, k) => !k || (k === 'booked' ? r.stage !== 'unbooked' : k === 'pending' ? r.stage !== 'dispatched' : r.stage === k);
+    function renderD() {
+      if (!DS) return;
+      dsTotal.textContent = n(DS.total);
+      dsTotalSub.innerHTML = `orders placed${DS.cancelled ? ` · <b>${n(DS.cancelled)}</b> cancelled not counted` : ''}`;
+      dsBooked.textContent = n(DS.booked);
+      dsBookedSub.innerHTML = `<b>${pct(DS.booked, DS.total)}</b> of orders · <u>see list</u>`;
+      dsDisp.textContent = n(DS.dispatched);
+      dsDispSub.innerHTML = `<b>${pct(DS.dispatched, DS.booked)}</b> of booked picked up${DS.delivered || DS.returned ? ` · ${n(DS.delivered)} delivered, ${n(DS.returned)} returned` : ''}`;
+      dsPend.textContent = n(DS.pending);
+      dsPendSub.innerHTML = `<b>${n(DS.waiting)}</b> booked, waiting for pickup · <b>${n(DS.unbooked)}</b> not booked`;
+      dspStats.querySelectorAll('.stat').forEach(s => s.classList.toggle('sel', s.dataset.k === DT));
+      dspCourBody.innerHTML = DS.couriers.map(c => `<tr><td><b>${esc(c.courier)}</b></td><td>${n(c.booked)}</td><td>${n(c.dispatched)}</td><td>${c.waiting ? `<span class="chip att">${n(c.waiting)}</span>` : '0'}</td>
+        <td><div class="row" style="gap:10px;flex-wrap:nowrap"><div class="dsp-bar" style="flex:1"><b style="width:${pct(c.dispatched, c.booked)};background:#0ea5e9"></b><b style="width:${pct(c.waiting, c.booked)};background:#f59e0b"></b></div><span class="muted" style="font-size:12px;min-width:36px">${pct(c.dispatched, c.booked)}</span></div></td></tr>`).join('')
+        || '<tr><td colspan="5" class="muted">No booked orders in these dates</td></tr>';
+      const tabs = [['pending', 'Pending dispatch', DS.pending], ['waiting', 'Waiting for pickup', DS.waiting], ['unbooked', 'Not booked', DS.unbooked], ['dispatched', 'Dispatched', DS.dispatched], ['', 'All', DS.total]];
+      dspTabs.innerHTML = tabs.map(([k, t, c]) => `<span class="pill btn ${DT === k ? 'sel' : ''}" data-k="${k}">${t} (${n(c)})</span>`).join('');
+      dspTabs.querySelectorAll('.btn').forEach(b => b.onclick = () => { DT = b.dataset.k; renderD(); });
+      const q = dspSearch.value.trim().toLowerCase();
+      DSHOW = DS.orders.filter(r => inTab(r, DT) && (!q || [r.order, r.tracking, r.courier, r.status].join(' ').toLowerCase().includes(q)))
+        .sort((a, b) => (a.stage === 'dispatched') - (b.stage === 'dispatched') || b.days - a.days || String(a.order).localeCompare(String(b.order)));
+      dspBody.innerHTML = DSHOW.slice(0, 1000).map(r => `<tr><td>${esc(r.order)}</td><td>${esc(r.date)}</td><td>${esc(r.bookedAt) || '-'}</td><td>${r.stage === 'dispatched' ? '-' : `<b>${r.days}</b>`}</td><td>${esc(r.courier) || '-'}</td><td>${esc(r.tracking) || '-'}</td>
+        <td>${r.stage === 'unbooked' ? '-' : r.status ? `<span class="chip${r.unknown ? '' : tone(r.status)}">${esc(r.status)}</span>` : '-'}</td><td><span class="chip ${STG[r.stage][1]}">${STG[r.stage][0]}</span></td></tr>`).join('')
+        || '<tr><td colspan="8" class="muted">No orders here</td></tr>';
+      dspMore.textContent = (DSHOW.length > 1000 ? `Showing first 1,000 of ${n(DSHOW.length)}. Download the list for all. ` : '') + (DS.unknown ? `${n(DS.unknown)} booked parcels: courier did not give a status yet, counted as waiting for pickup.` : '');
+    }
+    async function loadD(fresh) {
+      const [f, t] = drange();
+      if (dspRange.value === 'custom' && !f && !t) { dspMsg.textContent = 'Pick dates and press Show'; return; }
+      dspMsg.textContent = 'Loading… (first time can take a minute, the app asks the courier for new parcels)';
+      dspRefresh.disabled = true;
+      const r = await api(`/api/dispatch?from=${f}&to=${t}${fresh ? '&fresh=1' : ''}`).catch(e => ({ error: e.message }));
+      dspRefresh.disabled = false;
+      if (r.error) { dspMsg.innerHTML = `<span class="err">${esc(r.error)}</span>`; return; }
+      DS = r;
+      dspMsg.textContent = `Updated ${new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      renderD();
+    }
+    dspRange.onchange = () => { drange(); if (dspRange.value !== 'custom') loadD(); };
+    dspApply.onclick = () => loadD();
+    dspRefresh.onclick = () => loadD(true);
+    dspSearch.oninput = renderD;
+    dspStats.querySelectorAll('.stat').forEach(s => s.onclick = () => { DT = s.dataset.k; renderD(); dspList.scrollIntoView({ behavior: 'smooth' }); });
+    dspCsv.onclick = () => {
+      if (!DS) return;
+      const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [['Order', 'Order date', 'Booking date', 'Days', 'Courier', 'Tracking', 'Status', 'Stage'].join(',')]
+        .concat(DSHOW.map(r => [r.order, r.date, r.bookedAt, r.days, r.courier, r.tracking, r.status, STG[r.stage][0]].map(q).join(',')));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+      a.download = `dispatch-${drange().join('-to-')}.csv`; a.click();
+    };
+    loadD();
   }
   if (PAGE === 'payments') {
     for (const c of document.querySelectorAll('#app > .card')) c.hidden = true;

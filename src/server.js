@@ -9,6 +9,7 @@ import { dexToken, shopForToken, shopForDarazSignature, readDexPayload, remember
 import { trackAny, courierFromNumber } from './couriers.js';
 import { shopName, productReport, gql, orderCheck, ordersBeforeStart } from './shopify.js';
 import { duplicateOrders, explainError } from './duplicates.js';
+import { dispatchSummary } from './dispatch.js';
 import { deleteSnapshots, initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
 import { adsReport, checkAccounts, cleanAccounts, clearAdsCache, refreshPreset } from './ads.js';
 import { refreshPayments, importPayments, paymentsList, postexRaw, mnpRaw } from './payments.js';
@@ -187,7 +188,7 @@ async function requireShop(req, res, next) {
 const page = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
 const privacy = fs.readFileSync(path.join(__dirname, 'public', 'privacy.html'), 'utf8');
 
-const PAGES = { '/': 'home', '/delivered': 'delivered', '/returned': 'returned', '/reviews': 'reviews', '/ads': 'ads', '/payments': 'payments', '/upsell': 'upsell', '/settings': 'settings' };
+const PAGES = { '/': 'home', '/delivered': 'delivered', '/returned': 'returned', '/reviews': 'reviews', '/ads': 'ads', '/payments': 'payments', '/dispatch': 'dispatch', '/upsell': 'upsell', '/settings': 'settings' };
 app.get(Object.keys(PAGES), (req, res) => {
   const shop = isShop(req.query.shop) ? req.query.shop : '';
   res.setHeader('Content-Security-Policy', `frame-ancestors ${shop ? 'https://' + shop : 'https://*.myshopify.com'} https://admin.shopify.com;`);
@@ -681,6 +682,11 @@ app.get('/api/duplicates', requireShop, async (req, res) => {
   try {
     res.json(await duplicateOrders({ days: req.query.days, from: String(req.query.from || ''), to: String(req.query.to || ''), includeCancelled: req.query.cancelled === '1' }));
   } catch (e) { res.status(500).json({ error: explainError(e.message) }); }
+});
+
+app.get('/api/dispatch', requireShop, async (req, res) => {
+  try { res.json(await dispatchSummary(String(req.query.from || ''), String(req.query.to || ''), { fresh: req.query.fresh === '1' })); }
+  catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.get('/api/track', requireShop, async (req, res) => {
