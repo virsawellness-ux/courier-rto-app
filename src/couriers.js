@@ -143,14 +143,25 @@ const BUILTIN_RETURN = /\breturned\b|return(ed)? to (shipper|vendor|origin|selle
 // Return still on the way: not final yet
 const RETURN_IN_PROGRESS = /return ?- ?in transit|return in process|return request|out for return|return(ed)? (in transit|in progress|initiated|pending)|returning to/;
 
+// DEX (Daraz) status codes, e.g. "domestic_package_returned" or "Domestic Package Returned".
+// Checked against DEX's own report (omsOrderStatus): ONLY these two are final. Everything else
+// (back_to_shipper, with_hub_returned_from_station, return_at_transit_hub, ...) = still on the way.
+const DEX_RETURNED = 'domestic package returned';
+const DEX_DELIVERED = 'domestic delivered';
+const dexCode = (s) => (/^domestic[ _]/.test(s) ? s.replace(/_/g, ' ') : null);
+
 export function isReturnStatus(status) {
   const s = norm(status);
+  const dex = dexCode(s);
+  if (dex !== null) return dex === DEX_RETURNED;
   if (!s || RETURN_IN_PROGRESS.test(s)) return false;
   return BUILTIN_RETURN.test(s) || config.returnKeywords.some((k) => s.includes(k));
 }
 
 export function isDeliveredStatus(status) {
   const s = norm(status);
+  const dex = dexCode(s);
+  if (dex !== null) return dex === DEX_DELIVERED;
   if (!s || isReturnStatus(s)) return false;
   if (/undeliver|not delivered|fail|unsuccess|out for delivery|out-for-delivery|delivery attempt|attempted|re-attempt/.test(s)) return false;
   return /\bdelivered\b/.test(s);
