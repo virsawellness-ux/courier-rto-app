@@ -677,6 +677,8 @@
           <div class="row" style="margin-top:8px"><label class="chk" style="margin:0"><input type="radio" value="auto" class="u-mode" /> <span>Automatic: Shopify picks products that are bought with this one</span></label></div>
           <div class="row"><label class="chk" style="margin:0"><input type="radio" value="pick" class="u-mode" /> <span>I choose the products (same on every product page)</span></label></div>
           <div class="u-pickbox"></div>
+          <div class="row" style="margin-top:8px"><label>Don't show two products that both have <input class="u-avoid" maxlength="300" placeholder="e.g. multigrain" style="width:260px" /></label></div>
+          <p class="muted" style="margin:4px 0 0;font-size:12px">Comma separated. Checked in the product name, tags and description. Example: with "multigrain", a multigrain bundle's page only suggests products without multigrain.</p>
         </div>
       </div>
       <div class="upbox" data-k="cart">
@@ -1935,6 +1937,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
         if (x.max) b.querySelector('.u-max').value = String(x.max);
         b.querySelector(`.u-mode[value="${x.mode === 'pick' ? 'pick' : 'auto'}"]`).checked = true;
         PICKS[k] = x.picks || [];
+        const av = b.querySelector('.u-avoid'); if (av) av.value = x.avoid || '';
         sync(b);
       });
       upColor.value = u.color || '#1a1a1a';
@@ -1947,7 +1950,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       const body = { color: upColor.value, btn: upBtn.value.trim() };
       boxes.forEach(b => {
         const k = b.dataset.k;
-        body[k] = { on: b.querySelector('.u-on').checked, title: b.querySelector('.u-title').value.trim(), max: b.querySelector('.u-max').value, mode: b.querySelector('.u-mode:checked')?.value || 'auto', picks: PICKS[k] };
+        body[k] = { on: b.querySelector('.u-on').checked, title: b.querySelector('.u-title').value.trim(), max: b.querySelector('.u-max').value, mode: b.querySelector('.u-mode:checked')?.value || 'auto', picks: PICKS[k], avoid: b.querySelector('.u-avoid')?.value.trim() || '' };
         if (body[k].on && body[k].mode === 'pick' && !PICKS[k].length) upErr.textContent = 'Choose at least one product, or pick Automatic.';
       });
       if (upErr.textContent) { upMsg.textContent = ''; return; }

@@ -570,7 +570,7 @@ app.post('/api/upsell-settings', requireShop, async (req, res) => {
     on: Boolean(x.on), title: String(x.title || '').slice(0, 60), max: Math.min(6, Math.max(1, Number(x.max) || 3)),
     mode: x.mode === 'pick' ? 'pick' : 'auto', picks: cleanPicks(x.picks),
   });
-  const upsell = { fbt: part(b.fbt), cart: part(b.cart), color: /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : '#1a1a1a', btn: String(b.btn || '').slice(0, 40) };
+  const upsell = { fbt: { ...part(b.fbt), avoid: String(b.fbt?.avoid || '').slice(0, 300) }, cart: part(b.cart), color: /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : '#1a1a1a', btn: String(b.btn || '').slice(0, 40) };
   const settings = { ...(rec.settings || {}), upsell };
   await saveShop(req.ctx.shop, { ...rec, settings, shop: undefined, active: undefined });
   req.ctx.settings = mergeSettings(settings);

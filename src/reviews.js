@@ -193,6 +193,7 @@ export function upsellCfg(u = {}) {
     picks: (Array.isArray(x.picks) ? x.picks : []).map((p) => String(p.handle || '')).filter((h) => /^[\w-]+$/.test(h)).slice(0, 12),
   });
   const fbt = part(u.fbt, 'Frequently bought together');
+  fbt.avoid = String(u.fbt?.avoid || '').split(',').map((w) => w.toLowerCase().replace(/[^a-z0-9]+/g, '')).filter((w) => w.length > 2).slice(0, 20);
   const cart = part(u.cart, 'Complete your routine');
   if (!fbt.on && !cart.on) return null;
   const color = /^#[0-9a-f]{6}$/i.test(u.color || '') ? u.color : '#1a1a1a';

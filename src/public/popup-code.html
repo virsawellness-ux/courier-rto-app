@@ -162,8 +162,8 @@
     });
   }
   // Products to suggest: picked by the merchant, or Shopify's own suggestions
-  function pick(part, ids, skip, skipNames) {
-    var want = part.max + skip.length;
+  function pick(part, ids, skip, skipNames, keep) {
+    var want = keep ? 10 : part.max + skip.length;
     var p = part.mode === 'pick' && part.picks.length
       ? Promise.all(part.picks.map(product))
       : ids.reduce(function (pr, id) { return pr.then(function (acc) { return acc.length >= want ? acc : recs(id, Math.min(10, want)).then(function (l) { return acc.concat(l); }); }); }, Promise.resolve([]));
@@ -172,7 +172,7 @@
       var seen = {}, names = {}; skip.forEach(function (id) { seen[id] = 1; });
       function nm(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
       (skipNames || []).forEach(function (t) { names[nm(t)] = 1; });
-      return list.filter(function (x) { if (!avail(x) || seen[x.id] || names[nm(x.title)]) return false; seen[x.id] = 1; names[nm(x.title)] = 1; return true; }).slice(0, part.max);
+      return list.filter(function (x) { if (!avail(x) || seen[x.id] || names[nm(x.title)] || (keep && !keep(x))) return false; seen[x.id] = 1; names[nm(x.title)] = 1; return true; }).slice(0, part.max);
     });
   }
   function firstVariant(p) { return (p.variants || []).filter(function (v) { return v.available; })[0] || p.variants[0]; }
@@ -237,7 +237,11 @@
     if (!form) return;
     product(decodeURIComponent(m[1])).then(function (main) {
       if (!main) return;
-      return pick(up.fbt, [main.id], [main.id], [main.title]).then(function (list) {
+      // Words set on the Upsell page (e.g. multigrain): if this product has one, skip suggestions that have it too
+      function words(p) { return [p.title, p.type, [].concat(p.tags || []).join(' '), String(p.description || '').replace(/<[^>]*>/g, ' ')].join(' ').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+      var mine = (up.fbt.avoid || []).filter(function (w) { return words(main).indexOf(w) > -1; });
+      var keep = mine.length ? function (x) { var t = words(x); return !mine.some(function (w) { return t.indexOf(w) > -1; }); } : null;
+      return pick(up.fbt, [main.id], [main.id], [main.title], keep).then(function (list) {
         if (!list.length) return;
         var all = [main].concat(list);
         var wrap = document.createElement('div');
