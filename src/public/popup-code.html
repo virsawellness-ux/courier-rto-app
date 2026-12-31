@@ -162,18 +162,47 @@
     });
   }
   // Products to suggest: picked by the merchant, or Shopify's own suggestions
+  // All the store's products (public list), turned into the same shape as Shopify's product .js
+  var allP;
+  function storeProducts() {
+    if (allP) return allP;
+    var cents = function (x) { return x == null || x === '' ? null : Math.round(parseFloat(x) * 100); };
+    allP = getJSON(root + 'products.json?limit=250').then(function (d) {
+      return (d.products || []).map(function (p) {
+        var vs = (p.variants || []).map(function (v) { return { id: v.id, title: v.title, available: v.available !== false, price: cents(v.price), compare_at_price: cents(v.compare_at_price) }; });
+        return { id: p.id, title: p.title, handle: p.handle, url: root + 'products/' + p.handle, type: p.product_type, tags: p.tags, description: p.body_html,
+          featured_image: (p.images && p.images[0] && p.images[0].src) || '', available: vs.some(function (v) { return v.available; }), variants: vs };
+      });
+    }).catch(function () { return []; });
+    return allP;
+  }
   function pick(part, ids, skip, skipNames, keep) {
-    var want = keep ? 10 : part.max + skip.length;
-    var p = part.mode === 'pick' && part.picks.length
-      ? Promise.all(part.picks.map(product))
-      : ids.reduce(function (pr, id) { return pr.then(function (acc) { return acc.length >= want ? acc : recs(id, Math.min(10, want)).then(function (l) { return acc.concat(l); }); }); }, Promise.resolve([]));
-    return p.then(function (list) {
-      // Skip what is already shown or in the cart, also copies of a product with the same name
-      var seen = {}, names = {}; skip.forEach(function (id) { seen[id] = 1; });
-      function nm(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
-      (skipNames || []).forEach(function (t) { names[nm(t)] = 1; });
-      return list.filter(function (x) { if (!avail(x) || seen[x.id] || names[nm(x.title)] || (keep && !keep(x))) return false; seen[x.id] = 1; names[nm(x.title)] = 1; return true; }).slice(0, part.max);
-    });
+    var seen = {}, names = {};
+    function nm(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+    skip.forEach(function (id) { seen[id] = 1; });
+    (skipNames || []).forEach(function (t) { names[nm(t)] = 1; });
+    // Skip what is already shown or in the cart, copies of a product with the same name, and what the rule says
+    function clean(list, out) {
+      list.forEach(function (x) {
+        if (out.length >= part.max || !x || !avail(x) || seen[x.id] || names[nm(x.title)] || (keep && !keep(x))) return;
+        seen[x.id] = 1; names[nm(x.title)] = 1; out.push(x);
+      });
+      return out;
+    }
+    if (part.mode === 'pick' && part.picks.length) return Promise.all(part.picks.map(product)).then(function (l) { return clean(l, []); });
+    var out = [], tried = {}, more = [];
+    function round(list) {
+      return list.reduce(function (pr, id) {
+        return pr.then(function () {
+          if (out.length >= part.max || tried[id]) return; tried[id] = 1;
+          return recs(id, 10).then(function (l) { l.forEach(function (x) { more.push(x.id); }); clean(l, out); });
+        });
+      }, Promise.resolve());
+    }
+    // Shopify's suggestions; if too few are left, ask again for the suggested ones, then fill from the rest of the store
+    return round(ids).then(function () { return out.length < part.max ? round(more.slice(0, 6)) : null; })
+      .then(function () { return out.length < part.max ? storeProducts().then(function (l) { clean(l, out); }) : null; })
+      .then(function () { return out; });
   }
   function firstVariant(p) { return (p.variants || []).filter(function (v) { return v.available; })[0] || p.variants[0]; }
   function vSelect(p, cls) {
