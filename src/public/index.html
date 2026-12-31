@@ -1912,10 +1912,13 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     for (const c of document.querySelectorAll('#app > .card')) c.hidden = c.id !== 'upCard' && c.id !== 'upStatsCard';
     const rs = n => 'Rs.' + Math.round(n).toLocaleString('en-US');
     const box = (label, v, sub, color) => `<div class="stat"><div class="k"><i style="background:${color}"></i>${label}</div><div class="v">${v}</div><div class="muted" style="font-size:12px">${sub}</div></div>`;
+    let upReq = 0;
     async function loadUpStats() {
-      upStatsMsg.textContent = 'Loading orders from Shopify...'; upBoxes.innerHTML = '';
+      const my = ++upReq;
+      upStatsMsg.textContent = 'Loading orders from Shopify...'; upBoxes.innerHTML = ''; upProd.innerHTML = ''; upRecent.innerHTML = '';
       const q = upRange.value === 'custom' ? `from=${upFrom.value}&to=${upTo.value}` : `days=${upRange.value}`;
       const r = await api('/api/upsell-stats?' + q);
+      if (my !== upReq) return; // an older, slower answer: the date was changed meanwhile
       if (r.error) { upStatsMsg.textContent = r.error; return; }
       const pct = r.orders ? Math.round(r.upsellOrders / r.orders * 100) : 0;
       upBoxes.innerHTML = box('Extra sales from upsell', rs(r.sales), `${r.items} items added`, 'var(--ok)') +
@@ -1974,7 +1977,7 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
       upColor.value = u.color || '#1a1a1a';
       upBtn.value = u.btn || 'Add selected to cart';
       upNote.hidden = false;
-      upNote.innerHTML = 'No new code is needed in your theme: this uses the same store code as the <b>Review popup</b> (box 3 on the <a href="/reviews">Reviews</a> page, in the theme Footer). If you never pasted box 3, paste it once.';
+      upNote.innerHTML = 'No new code is needed in your theme: this uses the same store code as the <b>Review popup</b> (box 3 on the <a href="/reviews">Reviews</a> page, in the theme Footer). If you never pasted box 3, paste it once.' + (r.codeSent === false ? '<br><b>The newest store code is being sent to your store now.</b> Wait 1 minute, then refresh your store page (Ctrl+F5). Orders placed before that are not counted in Upsell results.' : '');
     })();
     upSave.onclick = async () => {
       upErr.textContent = ''; upMsg.textContent = 'Saving...';

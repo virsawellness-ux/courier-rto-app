@@ -548,9 +548,10 @@ const cleanPicks = (a) => (Array.isArray(a) ? a : []).slice(0, 12).map((p) => ({
 app.get('/api/upsell', requireShop, async (req, res) => {
   const u = req.ctx.settings.upsell || {};
   // After an app update: send the new store code once
-  if (upsellCfg(u) && req.ctx.popupCode !== POPUP_CODE_HASH) { req.ctx.popupCode = POPUP_CODE_HASH; schedulePopup(); }
+  const fresh = req.ctx.popupCode === POPUP_CODE_HASH;
+  if (upsellCfg(u) && !fresh) { req.ctx.popupCode = POPUP_CODE_HASH; schedulePopup(); }
   const pasted = Boolean(req.ctx.settings.reviews?.popup) || Boolean(upsellCfg(u));
-  res.json({ upsell: u, popupOn: Boolean(req.ctx.settings.reviews?.popup), pasted });
+  res.json({ upsell: u, popupOn: Boolean(req.ctx.settings.reviews?.popup), pasted, codeSent: fresh });
 });
 
 app.get('/api/upsell-products', requireShop, async (req, res) => {
