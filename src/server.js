@@ -9,6 +9,7 @@ import { dexToken, shopForToken, shopForDarazSignature, readDexPayload, remember
 import { trackAny, courierFromNumber } from './couriers.js';
 import { shopName, productReport, gql, orderCheck, ordersBeforeStart } from './shopify.js';
 import { duplicateOrders, explainError } from './duplicates.js';
+import { upsellStats, rangeFrom } from './upsellstats.js';
 import { dispatchSummary } from './dispatch.js';
 import { deleteSnapshots, initDb, getShop, saveShop, listActiveShops, deactivateShop, deleteShop, addReview, listReviews, countReviews, getReview, setReviewStatus, deleteReview, updateReview } from './db.js';
 import { adsReport, checkAccounts, cleanAccounts, clearAdsCache, refreshPreset } from './ads.js';
@@ -561,6 +562,12 @@ app.get('/api/upsell-products', requireShop, async (req, res) => {
     );
     res.json({ products: d.products.nodes.map((p) => ({ id: p.id.split('/').pop(), title: p.title, handle: p.handle, image: p.featuredImage?.url || '' })) });
   } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+app.get('/api/upsell-stats', requireShop, async (req, res) => {
+  const [from, to] = rangeFrom(req.query);
+  try { res.json(await upsellStats(from, to)); }
+  catch (e) { res.status(400).json({ error: e.message }); }
 });
 
 app.post('/api/upsell-settings', requireShop, async (req, res) => {

@@ -666,6 +666,17 @@
       <p class="desc">Usually you do not need this part: use "Link campaigns to products" above. The app links each ad by itself from the <b>product link</b> in the ad, or from <b>product words</b> in the ad, ad set or campaign name (e.g. "canola", "d3", "multigrain"). Change one ad here only if a campaign sells several products. "Product" = this ad only, "Whole campaign" = all ads in its campaign.</p>
       <div class="scroll" style="max-height:560px;overflow:auto"><table><thead><tr><th>Campaign / ad</th><th>Ad spend</th><th>Meta purchases</th><th>Product</th><th>Linked by</th><th>Whole campaign</th></tr></thead><tbody id="adsAdBody"></tbody></table></div>
     </div>
+    <div class="card" id="upStatsCard" hidden>
+      <div class="card-h" style="justify-content:space-between;flex-wrap:wrap"><div class="row" style="gap:10px"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span><h2>Upsell results</h2></div>
+        <div class="row"><select id="upRange"><option value="1">Today</option><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom dates</option></select>
+          <span id="upCustom" class="row" hidden><input type="date" id="upFrom" /><input type="date" id="upTo" /><button type="button" id="upApply">Apply</button></span></div></div>
+      <p class="desc">Products customers added from "Frequently bought together" or the cart suggestions, found in your Shopify orders. Counting started with this update, so older orders show nothing.</p>
+      <div class="stats" id="upBoxes" style="margin:6px 0 14px"></div>
+      <div id="upStatsMsg" class="muted"></div>
+      <div class="scroll"><table><thead><tr><th>Product added</th><th>Qty</th><th>Sales</th><th>From box</th><th>From cart</th></tr></thead><tbody id="upProd"></tbody></table></div>
+      <h3 class="sh" style="margin-top:16px">Latest orders with upsell items</h3>
+      <div class="scroll" style="max-height:420px;overflow:auto"><table><thead><tr><th>Order</th><th>Date</th><th>Upsell items</th><th>Sales</th><th>From</th></tr></thead><tbody id="upRecent"></tbody></table></div>
+    </div>
     <div class="card" id="upCard" hidden>
       <div class="card-h"><span class="ico blue"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.6 12.2a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.5L21.5 8H6.2"/></svg></span><h2>Sell more with suggestions</h2></div>
       <p class="desc">Show other products to the customer on the product page and in the cart, so they add more to one order.</p>
@@ -1898,7 +1909,27 @@ if (!SESSION || SESSION.startsWith('__')) { login.hidden = false; } else {
     loadPay();
   }
   if (PAGE === 'upsell') {
-    for (const c of document.querySelectorAll('#app > .card')) c.hidden = c.id !== 'upCard';
+    for (const c of document.querySelectorAll('#app > .card')) c.hidden = c.id !== 'upCard' && c.id !== 'upStatsCard';
+    const rs = n => 'Rs.' + Math.round(n).toLocaleString('en-US');
+    const box = (label, v, sub, color) => `<div class="stat"><div class="k"><i style="background:${color}"></i>${label}</div><div class="v">${v}</div><div class="muted" style="font-size:12px">${sub}</div></div>`;
+    async function loadUpStats() {
+      upStatsMsg.textContent = 'Loading orders from Shopify...'; upBoxes.innerHTML = '';
+      const q = upRange.value === 'custom' ? `from=${upFrom.value}&to=${upTo.value}` : `days=${upRange.value}`;
+      const r = await api('/api/upsell-stats?' + q);
+      if (r.error) { upStatsMsg.textContent = r.error; return; }
+      const pct = r.orders ? Math.round(r.upsellOrders / r.orders * 100) : 0;
+      upBoxes.innerHTML = box('Extra sales from upsell', rs(r.sales), `${r.items} items added`, 'var(--ok)') +
+        box('Orders with upsell', r.upsellOrders, `${pct}% of ${r.orders} orders`, 'var(--info)') +
+        box('From the product page box', rs(r.by.fbt.sales), `${r.by.fbt.items} items · ${r.by.fbt.orders} orders`, '#7c3aed') +
+        box('From cart suggestions', rs(r.by.cart.sales), `${r.by.cart.items} items · ${r.by.cart.orders} orders`, '#8a94a0') +
+        box('Upsell orders delivered / returned', `${r.delivered} / ${r.returned}`, r.cancelled ? `${r.cancelled} cancelled (not counted)` : 'from courier tags', 'var(--dark)');
+      upStatsMsg.textContent = `${r.from} to ${r.to}` + (r.capped ? ' · only the latest 2,000 orders were checked' : '');
+      upProd.innerHTML = r.products.map(p => `<tr><td>${esc(p.product)}</td><td><b>${p.qty}</b></td><td>${rs(p.sales)}</td><td>${p.fbt}</td><td>${p.cart}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No upsell items in these dates yet</td></tr>';
+      upRecent.innerHTML = r.recent.map(o => `<tr><td>${esc(o.order)}</td><td>${esc(o.date)}</td><td>${esc(o.items)}</td><td>${rs(o.sales)}</td><td>${o.from === 'fbt' ? 'Product page' : o.from === 'cart' ? 'Cart' : 'Both'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">None yet</td></tr>';
+    }
+    upRange.onchange = () => { upCustom.hidden = upRange.value !== 'custom'; if (upRange.value !== 'custom') loadUpStats(); };
+    upApply.onclick = () => { if (upFrom.value && upTo.value) loadUpStats(); };
+    loadUpStats();
     pageTitle.textContent = 'Upsell';
     pageSub.textContent = 'Frequently bought together on product pages, and suggestions inside the cart.';
     const boxes = [...document.querySelectorAll('.upbox')];

@@ -299,7 +299,7 @@
             var lab = r.querySelector('.sru-vl'); if (lab && s) lab.textContent = v.title;
             r.querySelector('.sru-p').innerHTML = priceRed(v);
             var on = r.querySelector('input').checked; r.classList.toggle('off', !on);
-            return on ? { v: v, q: Number(r.querySelector('.sru-q span').textContent) || 1 } : null;
+            return on ? { v: v, q: Number(r.querySelector('.sru-q span').textContent) || 1, main: i === 0 } : null;
           }).filter(Boolean);
         }
         function total() {
@@ -321,7 +321,7 @@
           var b = this, vs = total(), old = b.textContent, er = wrap.querySelector('.sru-err');
           if (er) er.remove();
           busy(b, true, 'Adding...');
-          addItems(vs.map(function (x) { return { id: x.v.id, quantity: x.q }; })).then(function () { busy(b, false, old); }, function (err) {
+          addItems(vs.map(function (x) { var it = { id: x.v.id, quantity: x.q }; if (!x.main) it.properties = { _upsell: 'fbt' }; return it; })).then(function () { busy(b, false, old); }, function (err) {
             busy(b, false, old); var x = document.createElement('div'); x.className = 'sru-err'; x.textContent = err.message; wrap.querySelector('.sru-f').appendChild(x);
           });
         };
@@ -358,7 +358,7 @@
       var b = e.target.closest('.sru-a'); if (!b) return;
       var r = b.closest('.sru-r'), p = list[r.getAttribute('data-i')], s = r.querySelector('select');
       busy(b, true, 'Adding...');
-      addItems([{ id: Number(s ? s.value : firstVariant(p).id), quantity: 1 }], true).then(function () { busy(b, false, '+ Add'); }, function (err) { busy(b, false, '+ Add'); alert(err.message); });
+      addItems([{ id: Number(s ? s.value : firstVariant(p).id), quantity: 1, properties: { _upsell: 'cart' } }], true).then(function () { busy(b, false, '+ Add'); }, function (err) { busy(b, false, '+ Add'); alert(err.message); });
     });
     return w;
   }
